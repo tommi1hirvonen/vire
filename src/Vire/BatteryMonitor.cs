@@ -14,12 +14,12 @@ internal sealed class BatteryMonitor : IDisposable
     private readonly TimeProvider _clock;
     private readonly SynchronizationContext _ui;
     private readonly Func<Task<BatteryTelemetry>> _read;
-    private readonly Action<string> _show;
+    private readonly Action<TrayPresentation> _show;
     private readonly RuntimeEstimator _estimator;
     private readonly ITimer _timer;
     private (long Start, TimeSpan Delay, bool ReadDeadline)? _due;
     private long _readStarted;
-    private string? _lastText;
+    private TrayPresentation? _lastPresentation;
     private bool _reading;
     private bool _eventPending;
     private bool _retriedConflict;
@@ -29,7 +29,7 @@ internal sealed class BatteryMonitor : IDisposable
     private int _generation;
 
     internal BatteryMonitor(TimeProvider clock, SynchronizationContext ui,
-        Func<Task<BatteryTelemetry>> read, Action<string> show)
+        Func<Task<BatteryTelemetry>> read, Action<TrayPresentation> show)
     {
         _clock = clock;
         _ui = ui;
@@ -204,11 +204,20 @@ internal sealed class BatteryMonitor : IDisposable
 
     private void Show(BatteryTelemetry telemetry, RuntimeEstimate estimate)
     {
-        var text = BatteryTooltip.Format(telemetry, estimate);
-        if (text != _lastText)
+        var icon = telemetry.State switch
         {
-            _lastText = text;
-            _show(text);
+            PowerState.Charging => TrayIconVariant.Charging,
+            PowerState.Connected when telemetry.Percentage is { Value: 100 } => TrayIconVariant.Full,
+            PowerState.Connected => TrayIconVariant.Connected,
+            PowerState.Discharging => TrayIconVariant.Discharging,
+            _ when telemetry.ExternalPower == true => TrayIconVariant.Connected,
+            _ => TrayIconVariant.Neutral
+        };
+        var presentation = new TrayPresentation(BatteryTooltip.Format(telemetry, estimate), icon);
+        if (presentation != _lastPresentation)
+        {
+            _lastPresentation = presentation;
+            _show(presentation);
         }
     }
 

@@ -47,12 +47,16 @@ internal static partial class WindowsBatteryTelemetry
             var detailOnline = battery.AcOnLine != 0;
             var detailCharging = battery.Charging != 0;
             var detailDischarging = battery.Discharging != 0;
-            var conflict = Disagrees(present, detailPresent) || Disagrees(online, detailOnline) ||
+            var powerConflict = Disagrees(online, detailOnline);
+            var conflict = Disagrees(present, detailPresent) || powerConflict ||
                 (detailPresent && (Disagrees(charging, detailCharging) || (discharging && !detailDischarging)));
 
             if (conflict || (detailCharging && detailDischarging))
             {
-                return new(new PowerState.Unavailable(), percentage, NeedsRecheck: true);
+                return new(new PowerState.Unavailable(), percentage, NeedsRecheck: true)
+                {
+                    ExternalPower = powerConflict ? null : detailOnline
+                };
             }
 
             present = detailPresent;
@@ -63,18 +67,21 @@ internal static partial class WindowsBatteryTelemetry
 
         if (present == false)
         {
-            return new(new PowerState.NoBattery());
+            return new(new PowerState.NoBattery()) { ExternalPower = online };
         }
 
         if (present == true && online == true && charging is { } isCharging)
         {
             PowerState state = isCharging ? new PowerState.Charging() : new PowerState.Connected();
-            return new(state, percentage);
+            return new(state, percentage) { ExternalPower = true };
         }
 
         if (present != true || online != false || charging != false || !discharging)
         {
-            return new(new PowerState.Unavailable(), percentage, NeedsRecheck: online == false && charging == true);
+            return new(new PowerState.Unavailable(), percentage, NeedsRecheck: online == false && charging == true)
+            {
+                ExternalPower = online
+            };
         }
 
         var windowsRuntime = (basic is { } primary ? Runtime(primary.BatteryLifeTime) : null)
@@ -84,7 +91,7 @@ internal static partial class WindowsBatteryTelemetry
             : null;
 
         return new(new PowerState.Discharging(), percentage, windowsRuntime,
-            Energy(detail?.RemainingCapacity), rate, Energy(detail?.MaxCapacity));
+            Energy(detail?.RemainingCapacity), rate, Energy(detail?.MaxCapacity)) { ExternalPower = false };
     }
 
     private static (bool? Present, bool? Online, bool? Charging) DecodeStatus(SystemPowerStatus status)

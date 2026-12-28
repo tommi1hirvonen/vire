@@ -40,26 +40,45 @@ public sealed partial class TraySmoke
         const uint queryEndSession = 0x11;
         const uint endSession = 0x16;
         const uint powerBroadcast = 0x218;
-        var percentage = 89;
-        using var context = new TrayApplicationContext(() => Task.FromResult(
-            new BatteryTelemetry(new PowerState.Discharging(), new(percentage), TimeSpan.FromHours(2))));
+        const int powerStatusChange = 0xA;
+        (BatteryTelemetry Telemetry, string Status, string Fill)[] readings =
+        [
+            (new(new PowerState.Discharging(), new(89), TimeSpan.FromHours(2)), "Discharging", "ffffffff"),
+            (new(new PowerState.Charging(), new(90)), "Charging", "ffc9a8ff"),
+            (new(new PowerState.Connected(), new(100)), "Connected to power", "ff65ddc4"),
+            (new(new PowerState.Connected(), new(80)), "Connected to power", "ff281f38"),
+            (new(new PowerState.Discharging(), new(88)), "Discharging", "ffffffff")
+        ];
+        var reading = 0;
+        using var context = new TrayApplicationContext(() => Task.FromResult(readings[reading].Telemetry));
         var window = context.NotificationHandle;
         using var timer = new System.Windows.Forms.Timer { Interval = 100 };
         ExceptionDispatchInfo? failure = null;
         var deadline = Environment.TickCount64 + 5000;
-        var resumed = false;
 
         timer.Tick += (_, _) =>
         {
             try
             {
                 Assert.True(Environment.TickCount64 < deadline, "The tray tooltip did not update in time.");
-                if (!context.TrayIcon.Text.Contains($"{percentage}%"))
+                var (telemetry, status, fill) = readings[reading];
+                if (!context.TrayIcon.Text.Contains($"{telemetry.Percentage?.Value}%"))
                 {
                     return;
                 }
 
-                if (!resumed)
+                Assert.Contains(status, context.TrayIcon.Text);
+                using var bitmap = context.TrayIcon.Icon!.ToBitmap();
+                Assert.Equal(fill, bitmap.GetPixel(bitmap.Width * 6 / 16, bitmap.Height * 6 / 16).Name);
+
+                if (reading < readings.Length - 2)
+                {
+                    reading++;
+                    SendMessage(window, powerBroadcast, powerStatusChange, 0);
+                    return;
+                }
+
+                if (reading == readings.Length - 2)
                 {
                     Assert.NotEqual(0, IsWindow(window));
                     Assert.True(context.TrayIcon.Visible);
@@ -69,8 +88,7 @@ public sealed partial class TraySmoke
                     SendMessage(window, powerBroadcast, 4, 0);
                     Assert.Contains("unavailable", context.TrayIcon.Text);
 
-                    percentage = 88;
-                    resumed = true;
+                    reading++;
                     SendMessage(window, powerBroadcast, 7, 0);
                     return;
                 }

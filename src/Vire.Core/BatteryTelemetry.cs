@@ -57,4 +57,7 @@ public sealed record BatteryTelemetry(
     BatteryEnergy? RemainingEnergy = null,
     DischargeRate? ReportedDischarge = null,
     BatteryEnergy? DesignEnergy = null,
-    bool NeedsRecheck = false);
+    bool NeedsRecheck = false)
+{
+    public bool? ExternalPower { get; init; }
+}

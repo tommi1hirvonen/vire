@@ -12,7 +12,7 @@ public sealed class BatteryMonitorTests : IDisposable
 
     private readonly ManualTimeProvider _clock = new();
     private readonly TestContext _ui = new();
-    private readonly List<string> _updates = [];
+    private readonly List<TrayPresentation> _updates = [];
     private readonly Queue<TaskCompletionSource<BatteryTelemetry>> _reads = new();
     private readonly BatteryMonitor _monitor;
 
@@ -47,8 +47,39 @@ public sealed class BatteryMonitorTests : IDisposable
         _monitor.PowerChanged(sourceChanged: true);
         Advance(EventDelay);
         Assert.Single(_reads);
-        await CompleteAsync(Battery with { Percentage = new(88) });
+        await CompleteAsync(new BatteryTelemetry(new PowerState.Charging(), new(88)));
         AssertUnavailable();
+        Advance(EventDelay);
+        await CompleteAsync(Battery);
+        AssertEstimate();
+    }
+
+    [Fact]
+    public async Task PresentationTracksBatteryAndExternalPower()
+    {
+        await StartAsync();
+        (BatteryTelemetry Telemetry, TrayIconVariant Icon)[] readings =
+        [
+            (new(new PowerState.Charging()), TrayIconVariant.Charging),
+            (new(new PowerState.Charging(), new(100)), TrayIconVariant.Charging),
+            (new(new PowerState.Connected(), new(100)), TrayIconVariant.Full),
+            (new(new PowerState.Connected(), new(80)), TrayIconVariant.Connected),
+            (new(new PowerState.Connected()), TrayIconVariant.Connected),
+            (new(new PowerState.Unavailable()) { ExternalPower = true }, TrayIconVariant.Connected),
+            (new(new PowerState.Unavailable()) { ExternalPower = false }, TrayIconVariant.Neutral),
+            (new(new PowerState.NoBattery()), TrayIconVariant.Neutral),
+            (new(new PowerState.NoBattery()) { ExternalPower = true }, TrayIconVariant.Connected),
+            (Battery with { Percentage = new(100) }, TrayIconVariant.Discharging)
+        ];
+
+        foreach (var (telemetry, icon) in readings)
+        {
+            RequestRefresh();
+            await CompleteAsync(telemetry);
+            Assert.Equal(icon, _updates[^1].Icon);
+        }
+
+        Assert.Equal(2 + readings.Length, _updates.Count);
     }
 
     [Fact]
@@ -134,7 +165,7 @@ public sealed class BatteryMonitorTests : IDisposable
     {
         var clock = new ManualTimeProvider();
         var ui = new TestContext();
-        var updates = new List<string>();
+        var updates = new List<TrayPresentation>();
         BatteryMonitor? monitor = null;
         using (monitor = new BatteryMonitor(clock, ui, () =>
         {
@@ -146,7 +177,7 @@ public sealed class BatteryMonitorTests : IDisposable
             clock.Advance(TimeSpan.Zero);
             ui.DispatchNext();
             Assert.False(ui.HasWork);
-            Assert.Contains("unavailable", Assert.Single(updates));
+            Assert.Contains("unavailable", Assert.Single(updates).Text);
         }
     }
 
@@ -182,8 +213,17 @@ public sealed class BatteryMonitorTests : IDisposable
         return _reads.Dequeue();
     }
 
-    private void AssertEstimate() => Assert.Contains("Estimated remaining", _updates[^1]);
-    private void AssertUnavailable() => Assert.Contains("unavailable", _updates[^1]);
+    private void AssertEstimate()
+    {
+        Assert.Contains("Estimated remaining", _updates[^1].Text);
+        Assert.Equal(TrayIconVariant.Discharging, _updates[^1].Icon);
+    }
+
+    private void AssertUnavailable()
+    {
+        Assert.Contains("unavailable", _updates[^1].Text);
+        Assert.Equal(TrayIconVariant.Neutral, _updates[^1].Icon);
+    }
 
     public void Dispose() => _monitor.Dispose();
 

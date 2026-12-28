@@ -49,7 +49,29 @@ public sealed class WindowsBatteryTelemetryTests
     }
 
     [Fact]
-    public void MissingReadingsProduceUnavailableState() => Assert.IsType<PowerState.Unavailable>(Decode(null, null).State);
+    public void MissingReadingsProduceUnavailableState()
+    {
+        var telemetry = Decode(null, null);
+        Assert.IsType<PowerState.Unavailable>(telemetry.State);
+        Assert.Null(telemetry.ExternalPower);
+    }
+
+    [Theory]
+    [InlineData(0, 128, false)]
+    [InlineData(1, 128, true)]
+    [InlineData(1, 255, true)]
+    [InlineData(255, 255, null)]
+    public void PowerSourceIsRetainedWithoutBatteryStatus(byte online, byte flags, bool? expectedPower) =>
+        Assert.Equal(expectedPower, Decode(Basic with { ACLineStatus = online, BatteryFlag = flags }, null).ExternalPower);
+
+    [Fact]
+    public void BatteryConflictRetainsAgreedExternalPower()
+    {
+        var telemetry = Decode(Basic with { ACLineStatus = 1 }, Detail with { AcOnLine = 1, Charging = 1, Discharging = 0 });
+        Assert.IsType<PowerState.Unavailable>(telemetry.State);
+        Assert.True(telemetry.NeedsRecheck);
+        Assert.True(telemetry.ExternalPower);
+    }
 
     [Theory]
     [InlineData(0, 128, typeof(PowerState.NoBattery))]
@@ -92,5 +114,6 @@ public sealed class WindowsBatteryTelemetryTests
         Assert.True(telemetry.NeedsRecheck);
         Assert.Equal(new BatteryPercentage(89), telemetry.Percentage);
         Assert.Null(telemetry.WindowsRuntime);
+        Assert.Null(telemetry.ExternalPower);
     }
 }

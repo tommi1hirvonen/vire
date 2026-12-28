@@ -9,7 +9,7 @@
     <ApplicationIcon>Vire.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
-    <EmbeddedResource Include="Vire.ico" LogicalName="Vire.Vire.ico" />
+    <EmbeddedResource Include="Icons/*.ico" LogicalName="Vire.Icons.%(Filename)%(Extension)" />
     <ProjectReference Include="../Vire.Core/Vire.Core.csproj" />
     <InternalsVisibleTo Include="Vire.Windows.Tests" />
     <InternalsVisibleTo Include="Vire.BatteryDiagnostic" />

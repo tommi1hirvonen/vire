@@ -4,7 +4,7 @@ namespace Vire;
 
 internal sealed class TrayApplicationContext : ApplicationContext
 {
-    private readonly Icon _icon = new(typeof(TrayApplicationContext), "Vire.ico");
+    private readonly Dictionary<TrayIconVariant, Icon> _icons = LoadIcons();
     private readonly ContextMenuStrip _menu = new();
     private readonly BatteryMonitor _monitor;
     private readonly SystemNotificationWindow _notifications;
@@ -18,15 +18,52 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _menu.Items.Add("Exit", null, (_, _) => ExitThread());
         TrayIcon = new NotifyIcon
         {
-            Icon = _icon,
+            Icon = _icons[TrayIconVariant.Neutral],
             ContextMenuStrip = _menu,
         };
 
         var ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
-        _monitor = new BatteryMonitor(TimeProvider.System, ui, read, text => TrayIcon.Text = text);
+        _monitor = new BatteryMonitor(TimeProvider.System, ui, read, Show);
         _notifications = new SystemNotificationWindow(_monitor, ExitThread);
         _monitor.Start();
         TrayIcon.Visible = true;
+    }
+
+    private static Dictionary<TrayIconVariant, Icon> LoadIcons()
+    {
+        var icons = new Dictionary<TrayIconVariant, Icon>();
+        try
+        {
+            foreach (var variant in Enum.GetValues<TrayIconVariant>())
+            {
+                icons.Add(variant, new Icon(typeof(TrayApplicationContext), $"Icons.{variant}.ico"));
+            }
+
+            return icons;
+        }
+        catch
+        {
+            foreach (var icon in icons.Values)
+            {
+                icon.Dispose();
+            }
+
+            throw;
+        }
+    }
+
+    private void Show(TrayPresentation presentation)
+    {
+        if (TrayIcon.Text != presentation.Text)
+        {
+            TrayIcon.Text = presentation.Text;
+        }
+
+        var icon = _icons[presentation.Icon];
+        if (TrayIcon.Icon != icon)
+        {
+            TrayIcon.Icon = icon;
+        }
     }
 
     protected override void ExitThreadCore()
@@ -57,6 +94,9 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _notifications.Dispose();
         TrayIcon.Dispose();
         _menu.Dispose();
-        _icon.Dispose();
+        foreach (var icon in _icons.Values)
+        {
+            icon.Dispose();
+        }
     }
 }
