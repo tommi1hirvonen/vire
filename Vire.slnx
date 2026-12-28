@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="src/Vire.Core/Vire.Core.csproj" />
+  <Project Path="src/Vire/Vire.csproj" />
+  <Project Path="tests/Vire.Core.Tests/Vire.Core.Tests.csproj" />
+  <Project Path="tests/Vire.Windows.Tests/Vire.Windows.Tests.csproj" />
+</Solution>
