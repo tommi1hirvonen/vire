@@ -19,6 +19,7 @@ internal sealed class BatteryMonitor : IDisposable
     private readonly ITimer _timer;
     private (long Start, TimeSpan Delay, bool ReadDeadline)? _due;
     private long _readStarted;
+    private int _readGeneration;
     private TrayPresentation? _lastPresentation;
     private bool _reading;
     private bool _eventPending;
@@ -52,7 +53,7 @@ internal sealed class BatteryMonitor : IDisposable
             return;
         }
 
-        if (sourceChanged)
+        if (sourceChanged && (!_reading || _readGeneration == _generation))
         {
             Invalidate();
         }
@@ -129,7 +130,7 @@ internal sealed class BatteryMonitor : IDisposable
             {
                 Schedule(readTimeLeft, readDeadline: true);
             }
-            else
+            else if (_readGeneration == _generation)
             {
                 Invalidate();
             }
@@ -139,13 +140,14 @@ internal sealed class BatteryMonitor : IDisposable
 
         _reading = true;
         _readStarted = _clock.GetTimestamp();
+        _readGeneration = _generation;
         _eventPending = false;
         _waitingForUser = false;
         Schedule(ReadTimeout, readDeadline: true);
-        _ = ReadAsync(_generation);
+        _ = ReadAsync();
     }
 
-    private async Task ReadAsync(int generation)
+    private async Task ReadAsync()
     {
         BatteryTelemetry telemetry;
         try
@@ -158,11 +160,12 @@ internal sealed class BatteryMonitor : IDisposable
             telemetry = Unavailable;
         }
 
-        Post(() => Complete(generation, telemetry));
+        Post(() => Complete(telemetry));
     }
 
-    private void Complete(int generation, BatteryTelemetry telemetry)
+    private void Complete(BatteryTelemetry telemetry)
     {
+        var generation = _readGeneration;
         _reading = false;
         if (_suspended)
         {

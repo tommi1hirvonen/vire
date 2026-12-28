@@ -147,6 +147,29 @@ public sealed class BatteryMonitorTests : IDisposable
     }
 
     [Fact]
+    public async Task PowerEventsDuringTimedOutReadWaitForItToFinish()
+    {
+        await StartAsync();
+        Advance(RuntimeEstimator.DischargeRefreshInterval);
+        Advance(TimeSpan.FromSeconds(10));
+        AssertUnavailable();
+        int updateCount = _updates.Count;
+
+        _monitor.PowerChanged(sourceChanged: false);
+        Advance(EventDelay);
+        _monitor.PowerChanged(sourceChanged: true);
+        Advance(EventDelay);
+        Assert.Single(_reads);
+
+        await CompleteAsync(Battery);
+        Assert.Equal(updateCount, _updates.Count);
+
+        Advance(EventDelay);
+        await CompleteAsync(Battery);
+        AssertEstimate();
+    }
+
+    [Fact]
     public async Task DisposalIgnoresQueuedTelemetryCompletion()
     {
         await StartAsync();
