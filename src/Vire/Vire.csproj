@@ -12,5 +12,6 @@
     <EmbeddedResource Include="Vire.ico" LogicalName="Vire.Vire.ico" />
     <ProjectReference Include="../Vire.Core/Vire.Core.csproj" />
     <InternalsVisibleTo Include="Vire.Windows.Tests" />
+    <InternalsVisibleTo Include="Vire.BatteryDiagnostic" />
   </ItemGroup>
 </Project>

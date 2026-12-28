@@ -1,3 +1,5 @@
+using Xunit;
+
 internal sealed class ManualTimeProvider : TimeProvider
 {
     private long _timestamp;
@@ -25,7 +27,7 @@ internal sealed class ManualTimeProvider : TimeProvider
 
         public bool Change(TimeSpan dueTime, TimeSpan period)
         {
-            Check.Equal(Timeout.InfiniteTimeSpan, period);
+            Assert.Equal(Timeout.InfiniteTimeSpan, period);
             _due = dueTime == Timeout.InfiniteTimeSpan ? null : owner._timestamp + dueTime.Ticks;
             return true;
         }

@@ -6,15 +6,35 @@ Vire runs as a standard user and works offline. It keeps recent battery measurem
 
 ## Build and check
 
-Use the .NET 11 SDK. Run the Windows checks on Windows 11. The core checks also run on other platforms with the SDK.
+Use the .NET 11 SDK. The core tests run on any supported platform.
+
+```powershell
+dotnet test tests/Vire.Core.Tests -c Release
+```
+
+On Windows 11, build the solution and run both suites.
 
 ```powershell
 dotnet build Vire.slnx -c Release
-dotnet run --project tests/Vire.Core.Tests -c Release
-dotnet run --project tests/Vire.Windows.Tests -c Release -- --tray-smoke
+dotnet test Vire.slnx -c Release
 ```
 
-Add `--read-battery` after the `--` separator to display the current normalized Windows reading locally.
+To run the tray smoke tests, use an interactive Windows desktop session.
+
+```powershell
+$env:VIRE_RUN_TRAY_SMOKE = '1'
+try {
+    dotnet test tests/Vire.Windows.Tests -c Release --filter 'Category=TraySmoke'
+} finally {
+    Remove-Item Env:VIRE_RUN_TRAY_SMOKE
+}
+```
+
+To print the current normalized battery reading on Windows, run the diagnostic.
+
+```powershell
+dotnet run --project tools/Vire.BatteryDiagnostic -c Release
+```
 
 ## Publish and run
 

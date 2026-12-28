@@ -1,0 +1,222 @@
+using System.Threading.Channels;
+using Vire.Core;
+using Xunit;
+using PowerState = Vire.Core.PowerState;
+
+namespace Vire.Windows.Tests;
+
+public sealed class BatteryMonitorTests : IDisposable
+{
+    private static readonly TimeSpan EventDelay = TimeSpan.FromMilliseconds(150);
+    private static readonly BatteryTelemetry Battery = new(new PowerState.Discharging(), new(89), TimeSpan.FromHours(2));
+
+    private readonly ManualTimeProvider _clock = new();
+    private readonly TestContext _ui = new();
+    private readonly List<string> _updates = [];
+    private readonly Queue<TaskCompletionSource<BatteryTelemetry>> _reads = new();
+    private readonly BatteryMonitor _monitor;
+
+    public BatteryMonitorTests()
+    {
+        _monitor = new BatteryMonitor(_clock, _ui, () =>
+        {
+            var read = new TaskCompletionSource<BatteryTelemetry>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _reads.Enqueue(read);
+            return read.Task;
+        }, _updates.Add);
+    }
+
+    [Fact]
+    public async Task StartsImmediatelyAndPollsWithoutRepaintingUnchangedText()
+    {
+        await StartAsync();
+        Advance(RuntimeEstimator.DischargeRefreshInterval);
+        await CompleteAsync(Battery);
+        Assert.Equal(2, _updates.Count);
+    }
+
+    [Fact]
+    public async Task CoalescedEventsKeepOneReadInFlightAndRejectResultFromBeforeSourceChange()
+    {
+        await StartAsync();
+        _monitor.PowerChanged(sourceChanged: false);
+        _monitor.PowerChanged(sourceChanged: false);
+        Advance(EventDelay);
+        Assert.Single(_reads);
+
+        _monitor.PowerChanged(sourceChanged: true);
+        Advance(EventDelay);
+        Assert.Single(_reads);
+        await CompleteAsync(Battery with { Percentage = new(88) });
+        AssertUnavailable();
+    }
+
+    [Fact]
+    public async Task FailedReadClearsTheEstimateAndRetries()
+    {
+        await StartAsync();
+        RequestRefresh();
+        TakeRead().SetException(new InvalidOperationException("Simulated telemetry failure"));
+        await _ui.DispatchNextAsync();
+        AssertUnavailable();
+
+        Advance(TimeSpan.FromMinutes(2));
+        await CompleteAsync(Battery);
+        AssertEstimate();
+    }
+
+    [Fact]
+    public async Task RepeatedConflictReturnsToNormalPolling()
+    {
+        await StartAsync();
+        var conflict = new BatteryTelemetry(new PowerState.Unavailable(), NeedsRecheck: true);
+        RequestRefresh();
+        await CompleteAsync(conflict);
+        Advance(EventDelay);
+        await CompleteAsync(conflict);
+        Advance(EventDelay);
+        Assert.Empty(_reads);
+    }
+
+    [Fact]
+    public async Task SuspendInvalidatesInFlightReadAndDisplayOnRefreshesAfterUnattendedResume()
+    {
+        await StartAsync();
+        RequestRefresh();
+        _monitor.Suspend();
+        await CompleteAsync(Battery);
+        AssertUnavailable();
+
+        Advance(TimeSpan.FromMinutes(10));
+        Assert.Empty(_reads);
+        _monitor.Resume(unattended: true);
+        Advance(TimeSpan.Zero);
+        Assert.Empty(_reads);
+
+        _monitor.DisplayOn();
+        Advance(TimeSpan.Zero);
+        await CompleteAsync(Battery);
+        AssertEstimate();
+    }
+
+    [Fact]
+    public async Task TimedOutReadIsDiscardedAndNextReadingRestoresEstimate()
+    {
+        await StartAsync();
+        Advance(RuntimeEstimator.DischargeRefreshInterval);
+        Advance(TimeSpan.FromSeconds(10));
+        AssertUnavailable();
+        Advance(TimeSpan.FromMinutes(1));
+        await CompleteAsync(Battery);
+        AssertUnavailable();
+
+        Advance(EventDelay);
+        await CompleteAsync(Battery);
+        AssertEstimate();
+    }
+
+    [Fact]
+    public async Task DisposalIgnoresQueuedTelemetryCompletion()
+    {
+        await StartAsync();
+        Advance(RuntimeEstimator.DischargeRefreshInterval);
+        int updateCount = _updates.Count;
+        TakeRead().SetResult(Battery with { Percentage = new(30) });
+        var dispatchCompletion = await _ui.TakeNextAsync();
+        _monitor.Dispose();
+
+        dispatchCompletion();
+        Assert.Equal(updateCount, _updates.Count);
+    }
+
+    [Fact]
+    public void ReadFinishingAfterDisposalDoesNotPostAnUpdate()
+    {
+        var clock = new ManualTimeProvider();
+        var ui = new TestContext();
+        var updates = new List<string>();
+        BatteryMonitor? monitor = null;
+        using (monitor = new BatteryMonitor(clock, ui, () =>
+        {
+            monitor!.Dispose();
+            return Task.FromResult(Battery);
+        }, updates.Add))
+        {
+            monitor.Start();
+            clock.Advance(TimeSpan.Zero);
+            ui.DispatchNext();
+            Assert.False(ui.HasWork);
+            Assert.Contains("unavailable", Assert.Single(updates));
+        }
+    }
+
+    private async Task StartAsync()
+    {
+        _monitor.Start();
+        Advance(TimeSpan.Zero);
+        await CompleteAsync(Battery);
+        AssertEstimate();
+    }
+
+    private void RequestRefresh()
+    {
+        _monitor.PowerChanged(sourceChanged: false);
+        Advance(EventDelay);
+    }
+
+    private void Advance(TimeSpan elapsed)
+    {
+        _clock.Advance(elapsed);
+        _ui.Drain();
+    }
+
+    private async Task CompleteAsync(BatteryTelemetry telemetry)
+    {
+        TakeRead().SetResult(telemetry);
+        await _ui.DispatchNextAsync();
+    }
+
+    private TaskCompletionSource<BatteryTelemetry> TakeRead()
+    {
+        Assert.Single(_reads);
+        return _reads.Dequeue();
+    }
+
+    private void AssertEstimate() => Assert.Contains("Estimated remaining", _updates[^1]);
+    private void AssertUnavailable() => Assert.Contains("unavailable", _updates[^1]);
+
+    public void Dispose() => _monitor.Dispose();
+
+    private sealed class TestContext : SynchronizationContext
+    {
+        private readonly Channel<Action> _work = Channel.CreateUnbounded<Action>();
+
+        public bool HasWork => _work.Reader.TryPeek(out _);
+
+        public override void Post(SendOrPostCallback callback, object? state) =>
+            _work.Writer.TryWrite(() => callback(state));
+
+        public void DispatchNext()
+        {
+            Assert.True(_work.Reader.TryRead(out var dispatch));
+            dispatch();
+        }
+
+        public void Drain()
+        {
+            while (_work.Reader.TryRead(out var dispatch))
+            {
+                dispatch();
+            }
+        }
+
+        public async Task DispatchNextAsync() => (await TakeNextAsync())();
+
+        public async Task<Action> TakeNextAsync()
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Xunit.TestContext.Current.CancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(5));
+            return await _work.Reader.ReadAsync(timeout.Token);
+        }
+    }
+}

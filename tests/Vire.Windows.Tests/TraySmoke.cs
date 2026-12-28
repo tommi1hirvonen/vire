@@ -2,19 +2,27 @@ using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using Vire;
 using Vire.Core;
+using Xunit;
 using PowerState = Vire.Core.PowerState;
 
-internal static partial class TraySmoke
+namespace Vire.Windows.Tests;
+
+public sealed partial class TraySmoke
 {
-    internal static void Run()
+    public static bool Enabled => Environment.GetEnvironmentVariable("VIRE_RUN_TRAY_SMOKE") == "1";
+
+    [Theory(Skip = "Set VIRE_RUN_TRAY_SMOKE=1 in an interactive Windows session.", SkipUnless = nameof(Enabled))]
+    [Trait("Category", "TraySmoke")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TrayLifecycle(bool exitThroughMenu)
     {
         ExceptionDispatchInfo? failure = null;
         var thread = new Thread(() =>
         {
             try
             {
-                RunContext(exitThroughMenu: true);
-                RunContext(exitThroughMenu: false);
+                RunContext(exitThroughMenu);
             }
             catch (Exception exception)
             {
@@ -23,7 +31,7 @@ internal static partial class TraySmoke
         }) { IsBackground = true };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        Check.True(thread.Join(TimeSpan.FromSeconds(15)));
+        Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "The tray message loop did not exit.");
         failure?.Throw();
     }
 
@@ -45,7 +53,7 @@ internal static partial class TraySmoke
         {
             try
             {
-                Check.True(Environment.TickCount64 < deadline);
+                Assert.True(Environment.TickCount64 < deadline, "The tray tooltip did not update in time.");
                 if (!context.TrayIcon.Text.Contains($"{percentage}%"))
                 {
                     return;
@@ -53,13 +61,13 @@ internal static partial class TraySmoke
 
                 if (!resumed)
                 {
-                    Check.True(IsWindow(window) != 0);
-                    Check.True(context.TrayIcon.Visible);
-                    Check.Equal<nint>(1, SendMessage(window, queryEndSession, 0, 0));
+                    Assert.NotEqual(0, IsWindow(window));
+                    Assert.True(context.TrayIcon.Visible);
+                    Assert.Equal<nint>(1, SendMessage(window, queryEndSession, 0, 0));
                     SendMessage(window, endSession, 0, 0);
-                    Check.True(IsWindow(window) != 0);
+                    Assert.NotEqual(0, IsWindow(window));
                     SendMessage(window, powerBroadcast, 4, 0);
-                    Check.True(context.TrayIcon.Text.Contains("unavailable"));
+                    Assert.Contains("unavailable", context.TrayIcon.Text);
 
                     percentage = 88;
                     resumed = true;
@@ -71,7 +79,7 @@ internal static partial class TraySmoke
                 if (exitThroughMenu)
                 {
                     var exitItem = context.TrayIcon.ContextMenuStrip!.Items[0];
-                    Check.Equal("Exit", exitItem.Text);
+                    Assert.Equal("Exit", exitItem.Text);
                     exitItem.PerformClick();
                 }
                 else
@@ -90,7 +98,7 @@ internal static partial class TraySmoke
         timer.Start();
         Application.Run(context);
         failure?.Throw();
-        Check.Equal(0, IsWindow(window));
+        Assert.Equal(0, IsWindow(window));
     }
 
     [LibraryImport("user32.dll", EntryPoint = "SendMessageW")]
