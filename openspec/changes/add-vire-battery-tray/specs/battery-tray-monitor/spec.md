@@ -1,0 +1,80 @@
+# Battery Tray Monitoring
+
+## Purpose
+
+Make current battery status and estimated runtime available from the Windows notification area with minimal background activity.
+
+## ADDED Requirements
+
+### Requirement: Show battery status on hover
+
+Vire SHALL register a notification-area icon without opening a main window. Its tooltip SHALL show battery percentage when known, identify the current power state, and label any remaining runtime as an estimate in hours and minutes.
+
+#### Scenario: Battery is discharging with an estimate
+
+- **WHEN** the user hovers over the icon while a discharge estimate is valid
+- **THEN** the tooltip shows the known battery percentage, discharging state, and estimated time remaining
+- **AND** a valid positive estimate below one minute is shown as under one minute
+
+#### Scenario: Battery is charging
+
+- **WHEN** the user hovers over the icon while the battery is charging
+- **THEN** the tooltip identifies charging and shows any known percentage without a runtime or time-to-full value
+
+#### Scenario: External power is connected and charging is inactive
+
+- **WHEN** the user hovers over the icon while connected to external power without charging
+- **THEN** the tooltip identifies external power and shows any known percentage, including below 100%
+
+#### Scenario: Estimate is pending or unavailable
+
+- **WHEN** the user hovers while the battery is discharging and the estimate is pending or unavailable
+- **THEN** the tooltip distinguishes those states without showing a stale duration
+
+#### Scenario: Battery or telemetry is unavailable
+
+- **WHEN** Windows reports that no battery is present or Vire cannot determine the current battery state
+- **THEN** the tooltip distinguishes confirmed battery absence from unavailable battery information
+
+### Requirement: Refresh automatically while Windows is awake
+
+Vire SHALL refresh on launch, power changes, and resume. It SHALL also refresh at a low periodic cadence while awake and avoid requesting that Windows remain awake or wake to sample.
+
+#### Scenario: Workload changes without a power-state event
+
+- **WHEN** the notebook stays on battery and no battery event arrives
+- **THEN** periodic refreshes update the tooltip as the estimate changes
+
+#### Scenario: A telemetry read fails
+
+- **WHEN** a refresh cannot obtain reliable telemetry
+- **THEN** the tooltip removes the stale duration and Vire retries automatically
+- **AND** a successful later refresh restores the valid information
+
+### Requirement: Manage the notification-area lifecycle
+
+Vire SHALL run a single instance per interactive Windows session, restore its icon after Explorer recreates the taskbar, and release monitoring and tray resources on Exit, confirmed logoff, or shutdown.
+
+#### Scenario: A second copy is launched
+
+- **WHEN** Vire is launched again in the same interactive session
+- **THEN** only one monitor and one icon remain active
+
+#### Scenario: Explorer restarts
+
+- **WHEN** Explorer recreates the taskbar while Vire is running
+- **THEN** the icon returns with the current tooltip and context menu
+
+#### Scenario: The tray app exits
+
+- **WHEN** the user selects Exit from its context menu or Windows confirms the end of the session
+- **THEN** Vire removes the icon, stops monitoring, and exits without delaying session shutdown
+
+### Requirement: Operate locally as a standard user
+
+Vire SHALL run in one unprivileged user process, keep its observation history in memory, and work offline without collecting analytics or usage telemetry.
+
+#### Scenario: Launch offline without elevation
+
+- **WHEN** a standard user launches Vire with its runtime available and the network disconnected
+- **THEN** the tray icon and battery monitoring operate without an elevation prompt or network request
