@@ -67,12 +67,12 @@ public sealed class RuntimeEstimator(TimeProvider clock)
     public void Reset()
     {
         _lastTimestamp = null;
-        ClearFallbackHistory();
+        _smoothedRate = null;
+        ClearCapacityHistory();
     }
 
-    private void ClearFallbackHistory()
+    private void ClearCapacityHistory()
     {
-        _smoothedRate = null;
         _observationStart = null;
         _lastDesignEnergy = null;
         _lastCapacitySample = null;
@@ -83,14 +83,14 @@ public sealed class RuntimeEstimator(TimeProvider clock)
     {
         if (telemetry.RemainingEnergy is not { MilliwattHours: > 0 } remaining)
         {
-            ClearFallbackHistory();
+            ClearCapacityHistory();
             return Unavailable;
         }
 
         if ((_lastDesignEnergy is { } design && telemetry.DesignEnergy is { } newDesign && design != newDesign) ||
             (_lastCapacitySample is { } previous && IsCapacityDiscontinuity(previous, remaining, timestamp)))
         {
-            ClearFallbackHistory();
+            ClearCapacityHistory();
         }
 
         _observationStart ??= timestamp;

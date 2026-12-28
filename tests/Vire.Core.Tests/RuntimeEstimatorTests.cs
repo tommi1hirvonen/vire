@@ -48,6 +48,28 @@ public sealed class RuntimeEstimatorTests
     }
 
     [Fact]
+    public void CapacityDiscontinuitiesPreserveReportedRateSmoothing()
+    {
+        var initial = Discharge with { DesignEnergy = new(50_000) };
+        _estimator.Update(initial);
+
+        var recalibrated = initial with { RemainingEnergy = new(37_000), ReportedDischarge = new(16_000) };
+        var designChanged = recalibrated with { DesignEnergy = new(51_000) };
+
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        AssertSmoothed(recalibrated, 60);
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        AssertSmoothed(designChanged, 120);
+
+        void AssertSmoothed(BatteryTelemetry reading, double seconds)
+        {
+            double rate = 16_000 - 8_000 * Math.Exp(-seconds / 120);
+            double actualHours = Duration(_estimator.Update(reading), EstimateSource.ReportedDischargeRate).TotalHours;
+            Assert.Equal(37_000 / rate, actualHours, precision: 6);
+        }
+    }
+
+    [Fact]
     public void InvalidReportedRateClearsSmoothing()
     {
         _estimator.Update(Discharge);
