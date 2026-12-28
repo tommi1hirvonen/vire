@@ -10,8 +10,14 @@ public sealed class BatteryTooltipTests
 
     [Fact]
     public void DischargeTooltipIncludesPercentageAndEstimatedDuration() =>
-        Assert.Equal("Vire • 89% • Discharging • Estimated remaining: 5 h 24 min",
+        Assert.Equal("Vire\n89%\nDischarging\nEstimated remaining: 5 h 24 min",
             BatteryTooltip.Format(Display, new AvailableEstimate(TimeSpan.FromMinutes(324), EstimateSource.Windows)));
+
+    [Fact]
+    public void UnknownPercentageOmitsItsLine() =>
+        Assert.Equal("Vire\nDischarging\nEstimated remaining: 5 h 24 min",
+            BatteryTooltip.Format(Display with { Percentage = null },
+                new AvailableEstimate(TimeSpan.FromMinutes(324), EstimateSource.Windows)));
 
     [Fact]
     public void PositiveSubMinuteEstimateIsShownAsUnderOneMinute() =>
@@ -21,8 +27,8 @@ public sealed class BatteryTooltipTests
     [Fact]
     public void PendingAndMissingEstimatesHaveDistinctText()
     {
-        Assert.EndsWith("Estimating…", BatteryTooltip.Format(Display, new PendingEstimate()));
-        Assert.EndsWith("Estimate unavailable", BatteryTooltip.Format(Display, default));
+        Assert.Equal("Vire\n89%\nDischarging\nEstimating…", BatteryTooltip.Format(Display, new PendingEstimate()));
+        Assert.Equal("Vire\n89%\nDischarging\nEstimate unavailable", BatteryTooltip.Format(Display, default));
     }
 
     [Theory]
@@ -32,12 +38,13 @@ public sealed class BatteryTooltipTests
     public void OtherPowerStatesShowStatus(Type stateType, string expected)
     {
         var state = Assert.IsAssignableFrom<PowerState>(Activator.CreateInstance(stateType));
-        Assert.EndsWith(expected, BatteryTooltip.Format(Display with { State = state }, default));
+        var estimate = new AvailableEstimate(TimeSpan.FromHours(2), EstimateSource.Windows);
+        Assert.Equal($"Vire\n89%\n{expected}", BatteryTooltip.Format(Display with { State = state }, estimate));
     }
 
     [Fact]
     public void NoBatteryOmitsPercentage() =>
-        Assert.Equal("Vire • No battery detected",
+        Assert.Equal("Vire\nNo battery detected",
             BatteryTooltip.Format(Display with { State = new PowerState.NoBattery() }, default));
 
     [Fact]

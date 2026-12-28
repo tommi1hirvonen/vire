@@ -16,11 +16,11 @@ internal static class BatteryTooltip
         };
 
         var text = telemetry.Percentage is { } percentage && telemetry.State is not PowerState.NoBattery
-            ? $"Vire • {percentage.Value}% • {status}"
-            : $"Vire • {status}";
+            ? $"Vire\n{percentage.Value}%\n{status}"
+            : $"Vire\n{status}";
 
         return telemetry.State is PowerState.Discharging
-            ? $"{text} • {FormatEstimate(estimate)}"
+            ? $"{text}\n{FormatEstimate(estimate)}"
             : text;
     }
 
