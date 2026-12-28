@@ -5,7 +5,7 @@ namespace Vire;
 internal sealed class TrayApplicationContext : ApplicationContext
 {
     private readonly Dictionary<TrayIconVariant, Icon> _icons = LoadIcons();
-    private readonly ContextMenuStrip _menu = new();
+    private readonly ContextMenuStrip _menu;
     private readonly BatteryMonitor _monitor;
     private readonly SystemNotificationWindow _notifications;
     private bool _stopped;
@@ -15,18 +15,25 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
     internal TrayApplicationContext(Func<Task<BatteryTelemetry>> read)
     {
-        _menu.Items.Add("Exit", null, (_, _) => ExitThread());
-        TrayIcon = new NotifyIcon
+        try
         {
-            Icon = _icons[TrayIconVariant.Neutral],
-            ContextMenuStrip = _menu,
-        };
+            _menu = new ContextMenuStrip();
+            _menu.Items.Add("Exit", null, (_, _) => ExitThread());
+            TrayIcon = new NotifyIcon();
+            TrayIcon.Icon = _icons[TrayIconVariant.Neutral];
+            TrayIcon.ContextMenuStrip = _menu;
 
-        var ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
-        _monitor = new BatteryMonitor(TimeProvider.System, ui, read, Show);
-        _notifications = new SystemNotificationWindow(_monitor, ExitThread);
-        _monitor.Start();
-        TrayIcon.Visible = true;
+            var ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
+            _monitor = new BatteryMonitor(TimeProvider.System, ui, read, Show);
+            _notifications = new SystemNotificationWindow(_monitor, ExitThread);
+            _monitor.Start();
+            TrayIcon.Visible = true;
+        }
+        catch
+        {
+            Stop();
+            throw;
+        }
     }
 
     private static Dictionary<TrayIconVariant, Icon> LoadIcons()
@@ -90,10 +97,10 @@ internal sealed class TrayApplicationContext : ApplicationContext
         }
 
         _stopped = true;
-        _monitor.Dispose();
-        _notifications.Dispose();
-        TrayIcon.Dispose();
-        _menu.Dispose();
+        _monitor?.Dispose();
+        _notifications?.Dispose();
+        TrayIcon?.Dispose();
+        _menu?.Dispose();
         foreach (var icon in _icons.Values)
         {
             icon.Dispose();
