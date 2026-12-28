@@ -3,4 +3,5 @@
   <Project Path="src/Vire/Vire.csproj" />
   <Project Path="tests/Vire.Core.Tests/Vire.Core.Tests.csproj" />
   <Project Path="tests/Vire.Windows.Tests/Vire.Windows.Tests.csproj" />
+  <Project Path="tools/Vire.BatteryDiagnostic/Vire.BatteryDiagnostic.csproj" />
 </Solution>
