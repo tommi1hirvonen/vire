@@ -51,7 +51,7 @@ internal sealed partial class SystemNotificationWindow : NativeWindow, IDisposab
                 _exit();
                 return;
             case WmPowerBroadcast:
-                HandlePowerEvent((int)message.WParam, message.LParam);
+                HandlePowerEvent(message.WParam, message.LParam);
                 message.Result = 1;
                 return;
             default:
@@ -60,7 +60,7 @@ internal sealed partial class SystemNotificationWindow : NativeWindow, IDisposab
         }
     }
 
-    private void HandlePowerEvent(int powerEvent, nint data)
+    private void HandlePowerEvent(nint powerEvent, nint data)
     {
         switch (powerEvent)
         {
