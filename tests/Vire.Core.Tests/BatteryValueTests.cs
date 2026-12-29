@@ -29,6 +29,17 @@ public sealed class BatteryValueTests
         Assert.Throws<ArgumentOutOfRangeException>(() => new AvailableEstimate(TimeSpan.Zero, EstimateSource.Windows));
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    public void InvalidChargeRatesAreRejected(double rate)
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => _ = new ChargeRate(rate));
+        Assert.False(default(ChargeRate).IsValid);
+    }
+
     [Fact]
     public void RuntimeEstimateSupportsDefaultAndAvailableValues()
     {

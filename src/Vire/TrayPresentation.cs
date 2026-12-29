@@ -13,7 +13,8 @@ internal enum TrayIconVariant
 
 internal readonly record struct TrayPresentation(string Text, TrayIconVariant Icon)
 {
-    internal static TrayPresentation FromTelemetry(BatteryTelemetry telemetry, RuntimeEstimate estimate)
+    internal static TrayPresentation FromTelemetry(BatteryTelemetry telemetry, RuntimeEstimate estimate,
+        ChargeEstimate chargeEstimate)
     {
         var icon = telemetry.State switch
         {
@@ -24,6 +25,6 @@ internal readonly record struct TrayPresentation(string Text, TrayIconVariant Ic
             _ when telemetry.ExternalPower == true => TrayIconVariant.Connected,
             _ => TrayIconVariant.Neutral
         };
-        return new TrayPresentation(BatteryTooltip.Format(telemetry, estimate), icon);
+        return new TrayPresentation(BatteryTooltip.Format(telemetry, estimate, chargeEstimate), icon);
     }
 }

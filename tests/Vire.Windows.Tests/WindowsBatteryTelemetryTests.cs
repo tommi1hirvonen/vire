@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Vire.Core;
+using Windows.System.Power;
 using Xunit;
 using static Vire.WindowsBatteryTelemetry;
 using PowerState = Vire.Core.PowerState;
@@ -29,6 +30,8 @@ public sealed class WindowsBatteryTelemetryTests
         BatteryLifeTime = uint.MaxValue,
         BatteryLifePercent = 255
     };
+
+    private static readonly BatteryTelemetry Charging = Decode(Basic with { ACLineStatus = 1, BatteryFlag = 8 }, null);
 
     [Fact]
     public void NativeStructuresMatchWindowsLayout()
@@ -115,5 +118,61 @@ public sealed class WindowsBatteryTelemetryTests
         Assert.Equal(new BatteryPercentage(89), telemetry.Percentage);
         Assert.Null(telemetry.WindowsRuntime);
         Assert.Null(telemetry.ExternalPower);
+    }
+
+    [Theory]
+    [InlineData(12_000)]
+    [InlineData(null)]
+    [InlineData(0)]
+    [InlineData(int.MinValue)]
+    [InlineData(int.MaxValue)]
+    public void ChargingReportRetainsCapacityIndependentlyOfRate(int? rate)
+    {
+        var telemetry = ReadChargeReport(Charging, () => new(BatteryStatus.Charging, 48_000, 54_000, rate));
+
+        Assert.Equal(new BatteryEnergy(48_000), telemetry.RemainingEnergy);
+        Assert.Equal(new BatteryEnergy(54_000), telemetry.FullChargeEnergy);
+        Assert.Equal(rate == 12_000 ? new ChargeRate(12_000) : (ChargeRate?)null, telemetry.ReportedCharge);
+        Assert.Null(telemetry.DesignEnergy);
+        Assert.Null(telemetry.ReportedDischarge);
+    }
+
+    [Fact]
+    public void IncompatibleCapacityDoesNotInvalidateStatus()
+    {
+        var telemetry = ReadChargeReport(Charging, () => new(BatteryStatus.Charging, 55_000, 54_000, 12_000));
+
+        Assert.IsType<PowerState.Charging>(telemetry.State);
+        Assert.Null(telemetry.RemainingEnergy);
+        Assert.Equal(new BatteryPercentage(89), telemetry.Percentage);
+    }
+
+    [Fact]
+    public void OptionalChargeReportFailureRetainsPrimaryReading() =>
+        Assert.Equal(Charging, ReadChargeReport(Charging, () => throw new COMException()));
+
+    [Theory]
+    [InlineData(BatteryStatus.NotPresent, null)]
+    [InlineData(BatteryStatus.Discharging, -8_000)]
+    [InlineData(BatteryStatus.Idle, 0)]
+    [InlineData(BatteryStatus.Charging, -8_000)]
+    public void ConflictingChargeReportRequestsRefresh(BatteryStatus status, int? rate)
+    {
+        var telemetry = ReadChargeReport(Charging, () => new(status, 48_000, 54_000, rate));
+
+        Assert.IsType<PowerState.Unavailable>(telemetry.State);
+        Assert.True(telemetry.NeedsRecheck);
+        Assert.True(telemetry.ExternalPower);
+        Assert.Equal(new BatteryPercentage(89), telemetry.Percentage);
+        Assert.Null(telemetry.ReportedCharge);
+    }
+
+    [Fact]
+    public void ReadsAggregateReportOnlyWhileChargingBelowFull()
+    {
+        var full = Charging with { Percentage = new(100) };
+        var connected = Charging with { State = new PowerState.Connected() };
+        Assert.Equal(full, ReadChargeReport(full, () => throw new NotSupportedException()));
+        Assert.Equal(connected, ReadChargeReport(connected, () => throw new NotSupportedException()));
     }
 }

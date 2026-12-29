@@ -66,7 +66,12 @@ public sealed partial class TraySmoke
         (BatteryTelemetry Telemetry, string Status, string DarkFill, string LightFill)[] readings =
         [
             (new(new PowerState.Discharging(), new(89), TimeSpan.FromHours(2)), "Discharging", white, charcoal),
-            (new(new PowerState.Charging(), new(90)), "Charging", "ffc9a8ff", "ffc9a8ff"),
+            (new(new PowerState.Charging(), new(90), RemainingEnergy: new(54_000))
+            {
+                ExternalPower = true,
+                FullChargeEnergy = new(60_000),
+                ReportedCharge = new(12_000)
+            }, "Charging", "ffc9a8ff", "ffc9a8ff"),
             (new(new PowerState.Connected(), new(100)), "Connected to power", "ff65ddc4", "ff65ddc4"),
             (new(new PowerState.Connected(), new(80)), "Connected to power", "ff281f38", "ffedebf2"),
             (new(new PowerState.Discharging(), new(88)), "Discharging", white, charcoal)
@@ -103,6 +108,15 @@ public sealed partial class TraySmoke
                 }
 
                 Assert.Contains(status, context.TrayIcon.Text);
+                if (telemetry.State is PowerState.Charging)
+                {
+                    Assert.Contains("Estimated until full: 49 min", context.TrayIcon.Text);
+                }
+                else
+                {
+                    Assert.DoesNotContain("until full", context.TrayIcon.Text);
+                }
+
                 AssertFill(context, mode.IsLight ? lightFill : darkFill);
 
                 if (reading == 0 && themeChangeReadCount is null)

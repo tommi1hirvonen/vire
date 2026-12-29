@@ -1,5 +1,8 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Vire.Core;
+using Windows.Devices.Power;
+using Windows.System.Power;
 
 namespace Vire;
 
@@ -18,8 +21,50 @@ internal static partial class WindowsBatteryTelemetry
             detail = batteryState;
         }
 
-        return Decode(basic, detail);
+        return ReadChargeReport(Decode(basic, detail), ReadAggregateChargeReport);
     }
+
+    private static AggregateChargeReport ReadAggregateChargeReport()
+    {
+        var report = Battery.AggregateBattery.GetReport();
+        return new(report.Status, report.RemainingCapacityInMilliwattHours,
+            report.FullChargeCapacityInMilliwattHours, report.ChargeRateInMilliwatts);
+    }
+
+    internal static BatteryTelemetry ReadChargeReport(BatteryTelemetry telemetry, Func<AggregateChargeReport> read)
+    {
+        if (telemetry.State is not PowerState.Charging || telemetry.Percentage is { Value: 100 })
+        {
+            return telemetry;
+        }
+
+        AggregateChargeReport report;
+        try
+        {
+            report = read();
+        }
+        catch (Exception exception) when (exception is COMException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            Debug.WriteLine(exception);
+            return telemetry;
+        }
+
+        if (report.Status != BatteryStatus.Charging || report.Rate is < 0 and not int.MinValue)
+        {
+            return telemetry with { State = new PowerState.Unavailable(), NeedsRecheck = true };
+        }
+
+        var remaining = report.Remaining is >= 0 and < int.MaxValue ? report.Remaining : null;
+        var full = report.Full is > 0 and < int.MaxValue ? report.Full : null;
+        return telemetry with
+        {
+            RemainingEnergy = remaining is { } energy && !(remaining > full) ? new BatteryEnergy(energy) : null,
+            FullChargeEnergy = full is { } capacity ? new BatteryEnergy(capacity) : null,
+            ReportedCharge = report.Rate is > 0 and < int.MaxValue ? new ChargeRate(report.Rate.Value) : null
+        };
+    }
+
+    internal readonly record struct AggregateChargeReport(BatteryStatus Status, int? Remaining, int? Full, int? Rate);
 
     internal static bool NeedsDetail(SystemPowerStatus? status)
     {

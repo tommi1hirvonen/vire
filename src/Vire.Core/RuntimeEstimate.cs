@@ -1,12 +1,15 @@
 namespace Vire.Core;
 
 public union RuntimeEstimate(AvailableEstimate, PendingEstimate, UnavailableEstimate);
+public union ChargeEstimate(AvailableEstimate, PendingEstimate, UnavailableEstimate);
 
 public enum EstimateSource
 {
     Windows,
     ReportedDischargeRate,
-    ObservedConsumption
+    ObservedConsumption,
+    ReportedChargeRate,
+    ObservedCharging
 }
 
 public sealed record AvailableEstimate

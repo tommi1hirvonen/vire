@@ -4,7 +4,8 @@ namespace Vire;
 
 internal static class BatteryTooltip
 {
-    internal static string Format(BatteryTelemetry telemetry, RuntimeEstimate estimate)
+    internal static string Format(BatteryTelemetry telemetry, RuntimeEstimate estimate,
+        ChargeEstimate chargeEstimate = default)
     {
         var status = telemetry.State switch
         {
@@ -19,10 +20,21 @@ internal static class BatteryTooltip
             ? $"Vire\n{percentage.Value}%\n{status}"
             : $"Vire\n{status}";
 
-        return telemetry.State is PowerState.Discharging
-            ? $"{text}\n{FormatEstimate(estimate)}"
-            : text;
+        return telemetry switch
+        {
+            { State: PowerState.Discharging } => $"{text}\n{FormatEstimate(estimate)}",
+            { State: PowerState.Charging, Percentage: not { Value: 100 } } =>
+                $"{text}\n{FormatChargeEstimate(chargeEstimate)}",
+            _ => text
+        };
     }
+
+    private static string FormatChargeEstimate(ChargeEstimate estimate) => estimate switch
+    {
+        AvailableEstimate available => $"Estimated until full: {FormatDuration(available.Duration)}",
+        PendingEstimate => "Estimating time to full…",
+        UnavailableEstimate or null => "Time to full unavailable"
+    };
 
     private static string FormatEstimate(RuntimeEstimate estimate) => estimate switch
     {

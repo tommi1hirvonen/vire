@@ -16,6 +16,7 @@ internal sealed class BatteryMonitor : IDisposable
     private readonly Func<Task<BatteryTelemetry>> _read;
     private readonly Action<TrayPresentation> _show;
     private readonly RuntimeEstimator _estimator;
+    private readonly ChargeEstimator _chargeEstimator;
     private readonly ITimer _timer;
     private ScheduledTick? _due;
     private InFlightRead? _inFlight;
@@ -33,6 +34,7 @@ internal sealed class BatteryMonitor : IDisposable
         _read = read;
         _show = show;
         _estimator = new RuntimeEstimator(clock);
+        _chargeEstimator = new ChargeEstimator(clock);
         _timer = clock.CreateTimer(_ => Post(Tick), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
     }
 
@@ -97,6 +99,7 @@ internal sealed class BatteryMonitor : IDisposable
         }
 
         _estimator.Reset();
+        _chargeEstimator.Reset();
         Show(Unavailable, default);
     }
 
@@ -173,7 +176,7 @@ internal sealed class BatteryMonitor : IDisposable
         var canUseResult = isCurrent && _clock.GetElapsedTime(read.StartedAt) < ReadTimeout;
         if (canUseResult)
         {
-            Show(telemetry, _estimator.Update(telemetry));
+            Show(telemetry, _estimator.Update(telemetry), _chargeEstimator.Update(telemetry));
         }
         else if (isCurrent)
         {
@@ -201,9 +204,9 @@ internal sealed class BatteryMonitor : IDisposable
         }
     }
 
-    private void Show(BatteryTelemetry telemetry, RuntimeEstimate estimate)
+    private void Show(BatteryTelemetry telemetry, RuntimeEstimate estimate, ChargeEstimate chargeEstimate = default)
     {
-        var presentation = TrayPresentation.FromTelemetry(telemetry, estimate);
+        var presentation = TrayPresentation.FromTelemetry(telemetry, estimate, chargeEstimate);
         if (presentation != _lastPresentation)
         {
             _lastPresentation = presentation;

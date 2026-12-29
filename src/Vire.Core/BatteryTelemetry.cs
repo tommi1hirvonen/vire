@@ -50,6 +50,22 @@ public readonly record struct DischargeRate
     public bool IsValid => Milliwatts > 0;
 }
 
+public readonly record struct ChargeRate
+{
+    public ChargeRate(double milliwatts)
+    {
+        if (!double.IsFinite(milliwatts) || milliwatts <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(milliwatts));
+        }
+
+        Milliwatts = milliwatts;
+    }
+
+    public double Milliwatts { get; }
+    public bool IsValid => Milliwatts > 0;
+}
+
 public sealed record BatteryTelemetry(
     PowerState State,
     BatteryPercentage? Percentage = null,
@@ -60,4 +76,6 @@ public sealed record BatteryTelemetry(
     bool NeedsRecheck = false)
 {
     public bool? ExternalPower { get; init; }
+    public BatteryEnergy? FullChargeEnergy { get; init; }
+    public ChargeRate? ReportedCharge { get; init; }
 }

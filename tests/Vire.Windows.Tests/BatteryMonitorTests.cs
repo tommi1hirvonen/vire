@@ -9,6 +9,13 @@ public sealed class BatteryMonitorTests : IDisposable
 {
     private static readonly TimeSpan EventDelay = TimeSpan.FromMilliseconds(150);
     private static readonly BatteryTelemetry Battery = new(new PowerState.Discharging(), new(89), TimeSpan.FromHours(2));
+    private static readonly BatteryTelemetry Charging = new(new PowerState.Charging(), new(90),
+        RemainingEnergy: new(54_000))
+    {
+        ExternalPower = true,
+        FullChargeEnergy = new(60_000),
+        ReportedCharge = new(12_000)
+    };
 
     private readonly ManualTimeProvider _clock = new();
     private readonly TestContext _ui = new();
@@ -113,6 +120,89 @@ public sealed class BatteryMonitorTests : IDisposable
         Advance(TimeSpan.FromMinutes(2));
         await CompleteAsync(Battery);
         AssertEstimate();
+    }
+
+    [Fact]
+    public async Task ChargingEstimateRefreshesAndClearsAsPowerStatusChanges()
+    {
+        await StartAsync();
+        RequestRefresh();
+        await CompleteAsync(Charging);
+        Assert.Contains("Estimated until full: 49 min", _updates[^1].Text);
+
+        Advance(TimeSpan.FromMinutes(2));
+        await CompleteAsync(Charging with { Percentage = new(91), RemainingEnergy = new(54_600) });
+        Assert.Contains("Estimated until full: 44 min", _updates[^1].Text);
+
+        RequestRefresh();
+        await CompleteAsync(Charging with { State = new PowerState.Connected() });
+        Assert.Equal("Vire\n90%\nConnected to power", _updates[^1].Text);
+
+        RequestRefresh();
+        await CompleteAsync(Charging);
+        Assert.Contains("Estimated until full", _updates[^1].Text);
+        RequestRefresh();
+        await CompleteAsync(Charging with { Percentage = new(100) });
+        Assert.Equal("Vire\n100%\nCharging", _updates[^1].Text);
+
+        RequestRefresh();
+        await CompleteAsync(Charging);
+        _monitor.PowerChanged(sourceChanged: true);
+        AssertUnavailable();
+        Advance(EventDelay);
+        await CompleteAsync(Battery);
+        AssertEstimate();
+        Assert.DoesNotContain("until full", _updates[^1].Text);
+    }
+
+    [Fact]
+    public async Task ChargingEstimateDisappearsWhenTelemetryFails()
+    {
+        await StartAsync();
+        RequestRefresh();
+        await CompleteAsync(Charging);
+        Assert.Contains("Estimated until full", _updates[^1].Text);
+        RequestRefresh();
+        TakeRead().SetException(new InvalidOperationException("Simulated telemetry failure"));
+        await _ui.DispatchNextAsync();
+        AssertUnavailable();
+        Assert.DoesNotContain("until full", _updates[^1].Text);
+
+        Advance(TimeSpan.FromMinutes(2));
+        await CompleteAsync(Charging);
+        Assert.Contains("Estimated until full", _updates[^1].Text);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ChargingReadingFromBeforeTimeoutOrSuspendIsDiscarded(bool suspend)
+    {
+        await StartAsync();
+        RequestRefresh();
+        await CompleteAsync(Charging);
+        RequestRefresh();
+        if (suspend)
+        {
+            _monitor.Suspend();
+        }
+        else
+        {
+            Advance(TimeSpan.FromSeconds(10));
+        }
+
+        AssertUnavailable();
+        await CompleteAsync(Charging);
+        AssertUnavailable();
+
+        if (suspend)
+        {
+            _monitor.Resume(unattended: false);
+        }
+
+        Advance(EventDelay);
+        await CompleteAsync(Charging with { ReportedCharge = null });
+        Assert.Contains("Estimating time to full", _updates[^1].Text);
     }
 
     [Fact]
