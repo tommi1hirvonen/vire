@@ -13,16 +13,16 @@ public sealed partial class TraySmoke
 
     [Theory(Skip = "Set VIRE_RUN_TRAY_SMOKE=1 in an interactive Windows session.", SkipUnless = nameof(Enabled))]
     [Trait("Category", "TraySmoke")]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void TrayLifecycle(bool exitThroughMenu)
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void TrayLifecycle(bool exitThroughMenu, bool lightTaskbar)
     {
         ExceptionDispatchInfo? failure = null;
         var thread = new Thread(() =>
         {
             try
             {
-                RunContext(exitThroughMenu);
+                RunContext(exitThroughMenu, lightTaskbar);
             }
             catch (Exception exception)
             {
@@ -35,24 +35,39 @@ public sealed partial class TraySmoke
         failure?.Throw();
     }
 
-    private static void RunContext(bool exitThroughMenu)
+    private static void RunContext(bool exitThroughMenu, bool lightTaskbar)
     {
         const uint queryEndSession = 0x11;
         const uint endSession = 0x16;
         const uint powerBroadcast = 0x218;
         const int powerStatusChange = 0xA;
-        (BatteryTelemetry Telemetry, string Status, string Fill)[] readings =
+        const string white = "ffffffff";
+        const string charcoal = "ff1e1e22";
+        (BatteryTelemetry Telemetry, string Status, string DarkFill, string LightFill)[] readings =
         [
-            (new(new PowerState.Discharging(), new(89), TimeSpan.FromHours(2)), "Discharging", "ffffffff"),
-            (new(new PowerState.Charging(), new(90)), "Charging", "ffc9a8ff"),
-            (new(new PowerState.Connected(), new(100)), "Connected to power", "ff65ddc4"),
-            (new(new PowerState.Connected(), new(80)), "Connected to power", "ff281f38"),
-            (new(new PowerState.Discharging(), new(88)), "Discharging", "ffffffff")
+            (new(new PowerState.Discharging(), new(89), TimeSpan.FromHours(2)), "Discharging", white, charcoal),
+            (new(new PowerState.Charging(), new(90)), "Charging", "ffc9a8ff", "ffc9a8ff"),
+            (new(new PowerState.Connected(), new(100)), "Connected to power", "ff65ddc4", "ff65ddc4"),
+            (new(new PowerState.Connected(), new(80)), "Connected to power", "ff281f38", "ffedebf2"),
+            (new(new PowerState.Discharging(), new(88)), "Discharging", white, charcoal)
         ];
         var reading = 0;
-        using var context = new TrayApplicationContext(() => Task.FromResult(readings[reading].Telemetry));
+        var readCount = 0;
+        int? themeChangeReadCount = null;
+        TestTaskbarMode? taskbarMode = null;
+        using var context = new TrayApplicationContext(
+            () =>
+            {
+                readCount++;
+                return Task.FromResult(readings[reading].Telemetry);
+            },
+            (_, changed) => taskbarMode = new TestTaskbarMode(lightTaskbar, changed));
+        var mode = Assert.IsType<TestTaskbarMode>(taskbarMode);
+        AssertFill(context, lightTaskbar ? "ffedebf2" : "ff281f38");
         var window = context.NotificationHandle;
-        using var timer = new System.Windows.Forms.Timer { Interval = 100 };
+        var taskbarCreated = RegisterWindowMessage("TaskbarCreated");
+        Assert.NotEqual(0u, taskbarCreated);
+        using var timer = new System.Windows.Forms.Timer { Interval = 250 };
         ExceptionDispatchInfo? failure = null;
         var deadline = Environment.TickCount64 + 5000;
 
@@ -61,15 +76,35 @@ public sealed partial class TraySmoke
             try
             {
                 Assert.True(Environment.TickCount64 < deadline, "The tray tooltip did not update in time.");
-                var (telemetry, status, fill) = readings[reading];
+                var (telemetry, status, darkFill, lightFill) = readings[reading];
                 if (!context.TrayIcon.Text.Contains($"{telemetry.Percentage?.Value}%"))
                 {
                     return;
                 }
 
                 Assert.Contains(status, context.TrayIcon.Text);
-                using var bitmap = context.TrayIcon.Icon!.ToBitmap();
-                Assert.Equal(fill, bitmap.GetPixel(bitmap.Width * 6 / 16, bitmap.Height * 6 / 16).Name);
+                AssertFill(context, mode.IsLight ? lightFill : darkFill);
+
+                if (reading == 0 && themeChangeReadCount is null)
+                {
+                    var tooltip = context.TrayIcon.Text;
+                    themeChangeReadCount = readCount;
+                    mode.NextIsLight = !lightTaskbar;
+                    mode.Refresh();
+                    AssertFill(context, lightTaskbar ? darkFill : lightFill);
+                    Assert.Equal(tooltip, context.TrayIcon.Text);
+
+                    mode.NextIsLight = lightTaskbar;
+                    SendMessage(window, taskbarCreated, 0, 0);
+                    AssertFill(context, lightTaskbar ? lightFill : darkFill);
+                    Assert.Equal(tooltip, context.TrayIcon.Text);
+                    return;
+                }
+
+                if (reading == 0)
+                {
+                    Assert.Equal(themeChangeReadCount, readCount);
+                }
 
                 if (reading < readings.Length - 2)
                 {
@@ -89,7 +124,9 @@ public sealed partial class TraySmoke
                     Assert.Contains("unavailable", context.TrayIcon.Text);
 
                     reading++;
+                    mode.NextIsLight = !lightTaskbar;
                     SendMessage(window, powerBroadcast, 7, 0);
+                    Assert.Equal(!lightTaskbar, mode.IsLight);
                     return;
                 }
 
@@ -117,10 +154,38 @@ public sealed partial class TraySmoke
         Application.Run(context);
         failure?.Throw();
         Assert.Equal(0, IsWindow(window));
+        Assert.True(mode.Disposed);
+    }
+
+    private static void AssertFill(TrayApplicationContext context, string expected)
+    {
+        using var bitmap = context.TrayIcon.Icon!.ToBitmap();
+        Assert.Equal(expected, bitmap.GetPixel(bitmap.Width * 6 / 16, bitmap.Height * 6 / 16).Name);
+    }
+
+    private sealed class TestTaskbarMode(bool isLight, Action<bool> changed) : ITaskbarMode
+    {
+        public bool IsLight { get; private set; } = isLight;
+        internal bool NextIsLight { get; set; } = isLight;
+        internal bool Disposed { get; private set; }
+
+        public void Refresh()
+        {
+            if (NextIsLight != IsLight)
+            {
+                IsLight = NextIsLight;
+                changed(IsLight);
+            }
+        }
+
+        public void Dispose() => Disposed = true;
     }
 
     [LibraryImport("user32.dll", EntryPoint = "SendMessageW")]
     private static partial nint SendMessage(nint window, uint message, nint wParam, nint lParam);
+
+    [LibraryImport("user32.dll", EntryPoint = "RegisterWindowMessageW", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial uint RegisterWindowMessage(string message);
 
     [LibraryImport("user32.dll")]
     private static partial int IsWindow(nint window);

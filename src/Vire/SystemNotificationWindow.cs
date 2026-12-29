@@ -16,19 +16,22 @@ internal sealed partial class SystemNotificationWindow : NativeWindow, IDisposab
     private const int PowerSettingDataOffset = 20;
     private const uint DeviceNotifyWindowHandle = 0;
 
+    private static readonly int TaskbarCreated = RegisterWindowMessage("TaskbarCreated");
     private static readonly Guid PowerSource = new("5D3E9A59-E9D5-4B00-A6BD-FF34FF516548");
     private static readonly Guid BatteryPercentage = new("A7AD8041-B45A-4CAE-87A3-EECBB468A9E1");
     private static readonly Guid ConsoleDisplayState = new("6FE69556-704A-47A0-8F24-C28D936FDA47");
 
     private readonly BatteryMonitor _monitor;
     private readonly Action _exit;
+    private readonly Action _refreshTaskbarMode;
     private readonly nint[] _registrations;
     private readonly nint _suspendResumeRegistration;
 
-    internal SystemNotificationWindow(BatteryMonitor monitor, Action exit)
+    internal SystemNotificationWindow(BatteryMonitor monitor, Action exit, Action refreshTaskbarMode)
     {
         _monitor = monitor;
         _exit = exit;
+        _refreshTaskbarMode = refreshTaskbarMode;
         CreateHandle(new CreateParams());
         _registrations =
         [
@@ -54,10 +57,12 @@ internal sealed partial class SystemNotificationWindow : NativeWindow, IDisposab
                 HandlePowerEvent(message.WParam, message.LParam);
                 message.Result = 1;
                 return;
-            default:
-                base.WndProc(ref message);
-                return;
+            case var id when TaskbarCreated != 0 && id == TaskbarCreated:
+                _refreshTaskbarMode();
+                break;
         }
+
+        base.WndProc(ref message);
     }
 
     private void HandlePowerEvent(nint powerEvent, nint data)
@@ -68,9 +73,11 @@ internal sealed partial class SystemNotificationWindow : NativeWindow, IDisposab
                 _monitor.Suspend();
                 break;
             case ResumeAutomatic:
+                _refreshTaskbarMode();
                 _monitor.Resume(unattended: IsSystemResumeAutomatic() != 0);
                 break;
             case ResumeWithUser:
+                _refreshTaskbarMode();
                 _monitor.Resume(unattended: false);
                 break;
             case PowerStatusChange:
@@ -132,4 +139,7 @@ internal sealed partial class SystemNotificationWindow : NativeWindow, IDisposab
 
     [LibraryImport("kernel32.dll")]
     private static partial int IsSystemResumeAutomatic();
+
+    [LibraryImport("user32.dll", EntryPoint = "RegisterWindowMessageW", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial int RegisterWindowMessage(string message);
 }
