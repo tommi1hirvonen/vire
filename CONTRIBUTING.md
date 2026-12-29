@@ -80,3 +80,11 @@ dotnet publish src/Vire/Vire.csproj -c Release -r win-x64 --self-contained true 
 ```
 
 Keep all files in the chosen output directory together and run `Vire.exe` from that directory.
+
+## GitHub CI and releases
+
+CI builds and tests the solution on a GitHub-hosted Windows runner for pull requests and pushes to `main`. The tray smoke tests remain opt-in for interactive Windows sessions. To check a live battery reading, run the battery diagnostic on a Windows machine with a battery.
+
+1. Update `<Version>` in [Vire.csproj](src/Vire/Vire.csproj) to the desired `MAJOR.MINOR.PATCH` and merge the change to `main`. Use a patch bump for fixes, a minor bump for compatible features, and a major bump for breaking changes after 1.0.
+2. In GitHub, open **Actions → Release → Run workflow** and select the default branch. The workflow takes the version from that commit and reruns the Windows tests.
+3. After the tests pass, the release run uploads the framework-dependent and self-contained Windows x64 ZIPs as workflow artifacts. It then creates the matching GitHub release and tag with generated notes and attaches both ZIPs to the release. Each tag can be released once.
