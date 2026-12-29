@@ -4,45 +4,8 @@ Vire shows battery status in the Windows 11 notification area. Hover over the Vi
 
 Vire runs as a standard user and works offline. It keeps recent battery measurements in memory and needs no charge history or calibration cycle.
 
-## Build and check
+## Run Vire
 
-Use the .NET 11 SDK. The core tests run on any supported platform.
+On Windows 11, keep the published files together and launch `Vire.exe`. The framework-dependent build requires the .NET 11 Desktop Runtime.
 
-```powershell
-dotnet test tests/Vire.Core.Tests -c Release
-```
-
-On Windows 11, build the solution and run both suites.
-
-```powershell
-dotnet build Vire.slnx -c Release
-dotnet test Vire.slnx -c Release
-```
-
-To run the tray smoke tests, use an interactive Windows desktop session.
-
-```powershell
-$env:VIRE_RUN_TRAY_SMOKE = '1'
-try {
-    dotnet test tests/Vire.Windows.Tests -c Release --filter 'Category=TraySmoke'
-} finally {
-    Remove-Item Env:VIRE_RUN_TRAY_SMOKE
-}
-```
-
-To print the current normalized battery reading on Windows, run the diagnostic.
-
-```powershell
-dotnet run --project tools/Vire.BatteryDiagnostic -c Release
-```
-
-## Publish and run
-
-For x64 Windows 11, choose the framework-dependent build when the .NET 11 Desktop Runtime is installed. The self-contained build includes its own runtime.
-
-```powershell
-dotnet publish src/Vire/Vire.csproj -c Release -r win-x64 --self-contained false -o artifacts/win-x64-framework
-dotnet publish src/Vire/Vire.csproj -c Release -r win-x64 --self-contained true -o artifacts/win-x64-standalone
-```
-
-Keep the published files together and launch `Vire.exe` from the chosen output directory.
+See [CONTRIBUTING.md](CONTRIBUTING.md) to set up a development environment, run tests, or publish a build.
