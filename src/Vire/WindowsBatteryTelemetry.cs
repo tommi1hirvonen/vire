@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using Vire.Core;
 using Windows.Devices.Power;
 using Windows.System.Power;
@@ -21,13 +22,17 @@ internal static partial class WindowsBatteryTelemetry
             detail = batteryState;
         }
 
-        return ReadChargeReport(Decode(basic, detail), ReadAggregateChargeReport);
+        var telemetry = Decode(basic, detail);
+        return OperatingSystem.IsWindowsVersionAtLeast(10, 0, 10240)
+            ? ReadChargeReport(telemetry, ReadAggregateChargeReport)
+            : telemetry;
     }
 
+    [SupportedOSPlatform("windows10.0.10240")]
     private static AggregateChargeReport ReadAggregateChargeReport()
     {
         var report = Battery.AggregateBattery.GetReport();
-        return new(report.Status, report.RemainingCapacityInMilliwattHours,
+        return new(report.Status == BatteryStatus.Charging, report.RemainingCapacityInMilliwattHours,
             report.FullChargeCapacityInMilliwattHours, report.ChargeRateInMilliwatts);
     }
 
@@ -49,7 +54,7 @@ internal static partial class WindowsBatteryTelemetry
             return telemetry;
         }
 
-        if (report.Status != BatteryStatus.Charging || report.Rate is < 0 and not int.MinValue)
+        if (!report.IsCharging || report.Rate is < 0 and not int.MinValue)
         {
             return telemetry with { State = new PowerState.Unavailable(), NeedsRecheck = true };
         }
@@ -64,7 +69,7 @@ internal static partial class WindowsBatteryTelemetry
         };
     }
 
-    internal readonly record struct AggregateChargeReport(BatteryStatus Status, int? Remaining, int? Full, int? Rate);
+    internal readonly record struct AggregateChargeReport(bool IsCharging, int? Remaining, int? Full, int? Rate);
 
     internal static bool NeedsDetail(SystemPowerStatus? status)
     {

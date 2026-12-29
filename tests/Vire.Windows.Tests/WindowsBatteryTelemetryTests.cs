@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices;
 using Vire.Core;
-using Windows.System.Power;
 using Xunit;
 using static Vire.WindowsBatteryTelemetry;
 using PowerState = Vire.Core.PowerState;
@@ -128,7 +127,7 @@ public sealed class WindowsBatteryTelemetryTests
     [InlineData(int.MaxValue)]
     public void ChargingReportRetainsCapacityIndependentlyOfRate(int? rate)
     {
-        var telemetry = ReadChargeReport(Charging, () => new(BatteryStatus.Charging, 48_000, 54_000, rate));
+        var telemetry = ReadChargeReport(Charging, () => new(true, 48_000, 54_000, rate));
 
         Assert.Equal(new BatteryEnergy(48_000), telemetry.RemainingEnergy);
         Assert.Equal(new BatteryEnergy(54_000), telemetry.FullChargeEnergy);
@@ -140,7 +139,7 @@ public sealed class WindowsBatteryTelemetryTests
     [Fact]
     public void IncompatibleCapacityDoesNotInvalidateStatus()
     {
-        var telemetry = ReadChargeReport(Charging, () => new(BatteryStatus.Charging, 55_000, 54_000, 12_000));
+        var telemetry = ReadChargeReport(Charging, () => new(true, 55_000, 54_000, 12_000));
 
         Assert.IsType<PowerState.Charging>(telemetry.State);
         Assert.Null(telemetry.RemainingEnergy);
@@ -152,13 +151,13 @@ public sealed class WindowsBatteryTelemetryTests
         Assert.Equal(Charging, ReadChargeReport(Charging, () => throw new COMException()));
 
     [Theory]
-    [InlineData(BatteryStatus.NotPresent, null)]
-    [InlineData(BatteryStatus.Discharging, -8_000)]
-    [InlineData(BatteryStatus.Idle, 0)]
-    [InlineData(BatteryStatus.Charging, -8_000)]
-    public void ConflictingChargeReportRequestsRefresh(BatteryStatus status, int? rate)
+    [InlineData(false, null)]
+    [InlineData(false, -8_000)]
+    [InlineData(false, 0)]
+    [InlineData(true, -8_000)]
+    public void ConflictingChargeReportRequestsRefresh(bool isCharging, int? rate)
     {
-        var telemetry = ReadChargeReport(Charging, () => new(status, 48_000, 54_000, rate));
+        var telemetry = ReadChargeReport(Charging, () => new(isCharging, 48_000, 54_000, rate));
 
         Assert.IsType<PowerState.Unavailable>(telemetry.State);
         Assert.True(telemetry.NeedsRecheck);

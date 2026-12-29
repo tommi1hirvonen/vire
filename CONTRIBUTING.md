@@ -7,7 +7,7 @@
 - Run the examples below from the repository root in PowerShell. Use an interactive Windows desktop for the opt-in tray tests.
 - Install the **OpenSpec CLI** for spec work. To install the npm version used here, run `npm install -g @fission-ai/openspec@2.4.2` with Node.js 22.20.0 or later. Check it with `openspec --version`. If PowerShell blocks the npm script shim, use `openspec.cmd` for the commands below.
 
-The Windows projects target `net11.0-windows10.0.19041.0` for access to the Windows Runtime battery API. Vire runs on Windows 11.
+The Windows projects target `net11.0-windows` and Vire runs on Windows 11. The app builds its embedded C#/WinRT battery bindings from Windows SDK metadata restored by NuGet.
 
 ## OpenSpec workflow
 

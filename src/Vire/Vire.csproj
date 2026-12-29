@@ -1,15 +1,25 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net11.0-windows10.0.19041.0</TargetFramework>
+    <TargetFramework>net11.0-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationIcon>Vire.ico</ApplicationIcon>
     <Version>0.1.0</Version>
+    <CsWinRTEmbedded>true</CsWinRTEmbedded>
+    <CsWinRTIncludes>Windows.Devices.Power;Windows.System.Power.BatteryStatus;Windows.Foundation.Metadata;Windows.Foundation.UniversalApiContract;Windows.Foundation.FoundationContract;Windows.Foundation.TypedEventHandler;Windows.Foundation.IAsync;Windows.Foundation.Async</CsWinRTIncludes>
+    <WindowsMetadataPackageVersion>10.0.19041.87</WindowsMetadataPackageVersion>
+    <CsWinRTWindowsMetadata>$(NuGetPackageRoot)microsoft.windows.sdk.net.ref/$(WindowsMetadataPackageVersion)/winmd</CsWinRTWindowsMetadata>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Microsoft.Windows.CsWinRT" Version="2.3.1"
+                      ExcludeAssets="compile;runtime;native" PrivateAssets="all" />
+    <!-- Supply build-time metadata without referencing the full Windows SDK projection. -->
+    <PackageDownload Include="Microsoft.Windows.SDK.NET.Ref" Version="[$(WindowsMetadataPackageVersion)]" />
+    <!-- Resolve the generated runtime's reflection delegate alongside WinForms global usings. -->
+    <Using Include="System.Reflection.MethodInvoker" Alias="MethodInvoker" />
     <EmbeddedResource Include="Icons/*.ico" LogicalName="Vire.Icons.%(Filename)%(Extension)" />
     <ProjectReference Include="../Vire.Core/Vire.Core.csproj" />
     <InternalsVisibleTo Include="Vire.Windows.Tests" />
