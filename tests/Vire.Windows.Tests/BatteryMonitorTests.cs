@@ -55,6 +55,25 @@ public sealed class BatteryMonitorTests : IDisposable
     }
 
     [Fact]
+    public async Task QueuedPollTickHonorsARescheduledRefresh()
+    {
+        await StartAsync();
+        _clock.Advance(RuntimeEstimator.DischargeRefreshInterval);
+        _monitor.PowerChanged(sourceChanged: false);
+        var partialDelay = EventDelay / 2;
+        _clock.Advance(partialDelay);
+
+        _ui.DispatchNext();
+        Assert.Empty(_reads);
+        var lastMillisecond = TimeSpan.FromMilliseconds(1);
+        Advance(EventDelay - partialDelay - lastMillisecond);
+        Assert.Empty(_reads);
+
+        Advance(lastMillisecond);
+        await CompleteAsync(Battery);
+    }
+
+    [Fact]
     public async Task PresentationTracksBatteryAndExternalPower()
     {
         await StartAsync();
@@ -141,6 +160,26 @@ public sealed class BatteryMonitorTests : IDisposable
         await CompleteAsync(Battery);
         AssertUnavailable();
 
+        Advance(EventDelay);
+        await CompleteAsync(Battery);
+        AssertEstimate();
+    }
+
+    [Fact]
+    public async Task CompletionDispatchedAtDeadlineIsDiscardedBeforeTheTimeoutTick()
+    {
+        await StartAsync();
+        RequestRefresh();
+        TakeRead().SetResult(Battery with { Percentage = new(30) });
+        var dispatchCompletion = await _ui.TakeNextAsync();
+
+        _clock.Advance(TimeSpan.FromSeconds(10));
+        Assert.True(_ui.HasWork);
+        dispatchCompletion();
+        AssertUnavailable();
+
+        _ui.DispatchNext();
+        Assert.Empty(_reads);
         Advance(EventDelay);
         await CompleteAsync(Battery);
         AssertEstimate();

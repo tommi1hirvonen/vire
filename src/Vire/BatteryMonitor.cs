@@ -17,17 +17,13 @@ internal sealed class BatteryMonitor : IDisposable
     private readonly Action<TrayPresentation> _show;
     private readonly RuntimeEstimator _estimator;
     private readonly ITimer _timer;
-    private (long Start, TimeSpan Delay, bool ReadDeadline)? _due;
-    private long _readStarted;
-    private int _readGeneration;
+    private ScheduledTick? _due;
+    private InFlightRead? _inFlight;
     private TrayPresentation? _lastPresentation;
-    private bool _reading;
     private bool _eventPending;
     private bool _retriedConflict;
-    private bool _suspended;
-    private bool _waitingForUser;
+    private MonitorMode _mode = MonitorMode.Active;
     private volatile bool _disposed;
-    private int _generation;
 
     internal BatteryMonitor(TimeProvider clock, SynchronizationContext ui,
         Func<Task<BatteryTelemetry>> read, Action<TrayPresentation> show)
@@ -48,12 +44,12 @@ internal sealed class BatteryMonitor : IDisposable
 
     internal void PowerChanged(bool sourceChanged)
     {
-        if (_suspended || _waitingForUser)
+        if (_mode != MonitorMode.Active)
         {
             return;
         }
 
-        if (sourceChanged && (!_reading || _readGeneration == _generation))
+        if (sourceChanged && _inFlight is not InFlightRead.Invalidated)
         {
             Invalidate();
         }
@@ -68,8 +64,7 @@ internal sealed class BatteryMonitor : IDisposable
 
     internal void Suspend()
     {
-        _suspended = true;
-        _waitingForUser = false;
+        _mode = MonitorMode.Suspended;
         _eventPending = false;
         Invalidate();
         _due = null;
@@ -78,8 +73,7 @@ internal sealed class BatteryMonitor : IDisposable
 
     internal void Resume(bool unattended)
     {
-        _suspended = false;
-        _waitingForUser = unattended;
+        _mode = unattended ? MonitorMode.WaitingForUser : MonitorMode.Active;
         _eventPending = false;
         _retriedConflict = false;
         Invalidate();
@@ -88,7 +82,7 @@ internal sealed class BatteryMonitor : IDisposable
 
     internal void DisplayOn()
     {
-        if (_waitingForUser)
+        if (_mode == MonitorMode.WaitingForUser)
         {
             Resume(unattended: false);
         }
@@ -96,25 +90,30 @@ internal sealed class BatteryMonitor : IDisposable
 
     private void Invalidate()
     {
-        _generation++;
+        if (_inFlight is InFlightRead.Current read)
+        {
+            // An invalidated read still occupies the worker until it completes.
+            _inFlight = new InFlightRead.Invalidated(read.StartedAt);
+        }
+
         _estimator.Reset();
         Show(Unavailable, default);
     }
 
-    private void Schedule(TimeSpan delay, bool readDeadline = false)
+    private void Schedule(TimeSpan delay, TickPurpose purpose = TickPurpose.Refresh)
     {
-        _due = (_clock.GetTimestamp(), delay, readDeadline);
+        _due = new ScheduledTick(_clock.GetTimestamp(), delay, purpose);
         _timer.Change(delay, Timeout.InfiniteTimeSpan);
     }
 
     private void Tick()
     {
-        if (_suspended || _due is not { } due)
+        if (_mode == MonitorMode.Suspended || _due is not { } due)
         {
             return;
         }
 
-        var remaining = due.Delay - _clock.GetElapsedTime(due.Start);
+        var remaining = due.Delay - _clock.GetElapsedTime(due.ScheduledAt);
         if (remaining > TimeSpan.Zero)
         {
             _timer.Change(remaining, Timeout.InfiniteTimeSpan);
@@ -122,15 +121,15 @@ internal sealed class BatteryMonitor : IDisposable
         }
 
         _due = null;
-        if (_reading)
+        if (_inFlight is { } read)
         {
-            _eventPending |= !due.ReadDeadline;
-            var readTimeLeft = ReadTimeout - _clock.GetElapsedTime(_readStarted);
+            _eventPending |= due.Purpose == TickPurpose.Refresh;
+            var readTimeLeft = ReadTimeout - _clock.GetElapsedTime(read.StartedAt);
             if (readTimeLeft > TimeSpan.Zero)
             {
-                Schedule(readTimeLeft, readDeadline: true);
+                Schedule(readTimeLeft, TickPurpose.ReadDeadline);
             }
-            else if (_readGeneration == _generation)
+            else if (read is InFlightRead.Current)
             {
                 Invalidate();
             }
@@ -138,12 +137,10 @@ internal sealed class BatteryMonitor : IDisposable
             return;
         }
 
-        _reading = true;
-        _readStarted = _clock.GetTimestamp();
-        _readGeneration = _generation;
+        _inFlight = new InFlightRead.Current(_clock.GetTimestamp());
         _eventPending = false;
-        _waitingForUser = false;
-        Schedule(ReadTimeout, readDeadline: true);
+        _mode = MonitorMode.Active;
+        Schedule(ReadTimeout, TickPurpose.ReadDeadline);
         _ = ReadAsync();
     }
 
@@ -165,33 +162,32 @@ internal sealed class BatteryMonitor : IDisposable
 
     private void Complete(BatteryTelemetry telemetry)
     {
-        var generation = _readGeneration;
-        _reading = false;
-        if (_suspended)
+        var read = _inFlight;
+        _inFlight = null;
+        if (read is null || _mode == MonitorMode.Suspended)
         {
             return;
         }
 
-        if (generation == _generation)
+        var isCurrent = read is InFlightRead.Current;
+        var canUseResult = isCurrent && _clock.GetElapsedTime(read.StartedAt) < ReadTimeout;
+        if (canUseResult)
         {
-            if (_clock.GetElapsedTime(_readStarted) < ReadTimeout)
-            {
-                Show(telemetry, _estimator.Update(telemetry));
-            }
-            else
-            {
-                Invalidate();
-            }
+            Show(telemetry, _estimator.Update(telemetry));
+        }
+        else if (isCurrent)
+        {
+            Invalidate();
         }
 
-        if (_due is { ReadDeadline: false })
+        if (_due is { Purpose: TickPurpose.Refresh })
         {
             return;
         }
 
-        if (_eventPending || generation != _generation)
+        if (_eventPending || !canUseResult)
         {
-            Schedule(_waitingForUser ? IdleInterval : EventDelay);
+            Schedule(_mode == MonitorMode.WaitingForUser ? IdleInterval : EventDelay);
         }
         else if (telemetry.NeedsRecheck && !_retriedConflict)
         {
@@ -207,16 +203,7 @@ internal sealed class BatteryMonitor : IDisposable
 
     private void Show(BatteryTelemetry telemetry, RuntimeEstimate estimate)
     {
-        var icon = telemetry.State switch
-        {
-            PowerState.Charging => TrayIconVariant.Charging,
-            PowerState.Connected when telemetry.Percentage is { Value: 100 } => TrayIconVariant.Full,
-            PowerState.Connected => TrayIconVariant.Connected,
-            PowerState.Discharging => TrayIconVariant.Discharging,
-            _ when telemetry.ExternalPower == true => TrayIconVariant.Connected,
-            _ => TrayIconVariant.Neutral
-        };
-        var presentation = new TrayPresentation(BatteryTooltip.Format(telemetry, estimate), icon);
+        var presentation = TrayPresentation.FromTelemetry(telemetry, estimate);
         if (presentation != _lastPresentation)
         {
             _lastPresentation = presentation;
@@ -251,5 +238,26 @@ internal sealed class BatteryMonitor : IDisposable
     {
         _disposed = true;
         _timer.Dispose();
+    }
+
+    private enum MonitorMode
+    {
+        Active,
+        Suspended,
+        WaitingForUser
+    }
+
+    private enum TickPurpose
+    {
+        Refresh,
+        ReadDeadline
+    }
+
+    private readonly record struct ScheduledTick(long ScheduledAt, TimeSpan Delay, TickPurpose Purpose);
+
+    private closed record InFlightRead(long StartedAt)
+    {
+        public sealed record Current(long StartedAt) : InFlightRead(StartedAt);
+        public sealed record Invalidated(long StartedAt) : InFlightRead(StartedAt);
     }
 }
