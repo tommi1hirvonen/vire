@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 
 namespace Vire;
 
+/// <summary>Receives power, session, and Explorer notifications through a hidden window on the tray thread.</summary>
 internal sealed partial class SystemNotificationWindow : NativeWindow, IDisposable
 {
     private const int WmQueryEndSession = 0x11;
@@ -12,6 +13,7 @@ internal sealed partial class SystemNotificationWindow : NativeWindow, IDisposab
     private const int PowerStatusChange = 0xA;
     private const int ResumeAutomatic = 0x12;
     private const int PowerSettingChange = 0x8013;
+    // POWERBROADCAST_SETTING stores a GUID followed by the payload length and payload.
     private const int PowerSettingDataLengthOffset = 16;
     private const int PowerSettingDataOffset = 20;
     private const uint DeviceNotifyWindowHandle = 0;
@@ -27,6 +29,7 @@ internal sealed partial class SystemNotificationWindow : NativeWindow, IDisposab
     private readonly nint[] _registrations;
     private readonly nint _suspendResumeRegistration;
 
+    /// <summary>Creates the window and subscribes to power notifications for its lifetime.</summary>
     internal SystemNotificationWindow(BatteryMonitor monitor, Action exit, Action refreshTaskbarMode)
     {
         _monitor = monitor;
@@ -48,6 +51,7 @@ internal sealed partial class SystemNotificationWindow : NativeWindow, IDisposab
         switch (message.Msg)
         {
             case WmQueryEndSession:
+                // Allow logoff to proceed, but wait for WmEndSession to confirm it before exiting.
                 message.Result = 1;
                 return;
             case WmEndSession when message.WParam != 0:
@@ -58,6 +62,7 @@ internal sealed partial class SystemNotificationWindow : NativeWindow, IDisposab
                 message.Result = 1;
                 return;
             case var id when TaskbarCreated != 0 && id == TaskbarCreated:
+                // Explorer may have recreated the taskbar with a different theme.
                 _refreshTaskbarMode();
                 break;
         }
@@ -107,6 +112,7 @@ internal sealed partial class SystemNotificationWindow : NativeWindow, IDisposab
         }
     }
 
+    /// <summary>Unregisters power notifications before releasing the window handle.</summary>
     public void Dispose()
     {
         if (_suspendResumeRegistration != 0)

@@ -2,6 +2,7 @@ using Vire.Core;
 
 namespace Vire;
 
+/// <summary>Owns the tray icon, battery monitor, and Windows subscriptions for the WinForms message loop.</summary>
 internal sealed class TrayApplicationContext : ApplicationContext
 {
     private readonly Stack<IDisposable> _ownedResources = new();
@@ -11,9 +12,12 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private TrayIconVariant _variant = TrayIconVariant.Neutral;
     private bool _stopped;
 
+    /// <summary>The live tray icon exposed for smoke tests. The context owns its lifetime.</summary>
     internal NotifyIcon TrayIcon { get; }
+    /// <summary>Handle of the hidden window used to dispatch simulated Windows messages in smoke tests.</summary>
     internal nint NotificationHandle => _notifications.Handle;
 
+    /// <summary>Starts the tray application with the supplied telemetry reader and optional taskbar mode factory.</summary>
     internal TrayApplicationContext(
         Func<Task<BatteryTelemetry>> read,
         Func<SynchronizationContext, Action<bool>, ITaskbarMode>? createTaskbarMode = null)
@@ -45,6 +49,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
     private T Own<T>(T resource) where T : IDisposable
     {
+        // Track resources as they are acquired so startup failure uses the same cleanup path as exit.
         _ownedResources.Push(resource);
         return resource;
     }
@@ -110,6 +115,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         }
 
         _stopped = true;
+        // Stop notifications and polling before disposing the tray icon and its images.
         while (_ownedResources.TryPop(out var resource))
         {
             resource.Dispose();

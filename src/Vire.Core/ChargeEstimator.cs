@@ -1,7 +1,10 @@
 namespace Vire.Core;
 
+/// <summary>Estimates time to full charge from a reported or observed rate, accounting for taper near full.</summary>
+/// <param name="clock">Provides monotonic timestamps for sampling and smoothing.</param>
 public sealed class ChargeEstimator(TimeProvider clock)
 {
+    // Model a constant bulk rate followed by a linear drop from 80% charge to full.
     private const double TaperStart = 0.8;
     private const double FullRateFactor = 0.2;
     private const double TaperSlope = (1 - FullRateFactor) / (1 - TaperStart);
@@ -20,6 +23,7 @@ public sealed class ChargeEstimator(TimeProvider clock)
     private long _lastSampleTimestamp;
     private double? _smoothedBulkRate;
 
+    /// <summary>Processes the next reading, using observed energy gain when a live charge rate is missing or unusable.</summary>
     public ChargeEstimate Update(BatteryTelemetry telemetry)
     {
         if (telemetry is not
@@ -37,6 +41,7 @@ public sealed class ChargeEstimator(TimeProvider clock)
 
         var timestamp = clock.GetTimestamp();
         var elapsed = _lastReading is { } last ? clock.GetElapsedTime(last.Timestamp, timestamp) : TimeSpan.Zero;
+        // Changes to the target or jumps in gauge readings make earlier samples incomparable.
         if (_fullCapacity != full || elapsed < TimeSpan.Zero || elapsed > ObservationWindow ||
             (_lastReading is { } previous && IsCapacityDiscontinuity(previous, remaining, full, elapsed)))
         {
@@ -108,6 +113,7 @@ public sealed class ChargeEstimator(TimeProvider clock)
         return Unavailable;
     }
 
+    /// <summary>Clears rate smoothing and energy observations before a new charging session.</summary>
     public void Reset()
     {
         _lastReading = null;
@@ -119,6 +125,7 @@ public sealed class ChargeEstimator(TimeProvider clock)
     private static bool IsCapacityDiscontinuity(CapacitySample previous, int remaining, int full, TimeSpan elapsed)
     {
         var gain = remaining - previous.Remaining;
+        // Allow coarse gauge steps and fast charging while rejecting implausible jumps.
         var allowableLoss = Math.Max(50, full * 0.005);
         var allowableGain = Math.Max(500, 300_000 * elapsed.TotalHours);
         return -gain > allowableLoss || gain > allowableGain;

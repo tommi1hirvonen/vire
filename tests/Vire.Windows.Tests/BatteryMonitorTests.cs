@@ -5,6 +5,7 @@ using PowerState = Vire.Core.PowerState;
 
 namespace Vire.Windows.Tests;
 
+/// <summary>Exercises polling and races by controlling the clock, telemetry completion, and UI dispatch separately.</summary>
 public sealed class BatteryMonitorTests : IDisposable
 {
     private static readonly TimeSpan EventDelay = TimeSpan.FromMilliseconds(150);
@@ -65,6 +66,7 @@ public sealed class BatteryMonitorTests : IDisposable
     public async Task QueuedPollTickHonorsARescheduledRefresh()
     {
         await StartAsync();
+        // Leave the original poll queued while a power event replaces its schedule.
         _clock.Advance(RuntimeEstimator.DischargeRefreshInterval);
         _monitor.PowerChanged(sourceChanged: false);
         var partialDelay = EventDelay / 2;
@@ -263,6 +265,7 @@ public sealed class BatteryMonitorTests : IDisposable
         TakeRead().SetResult(Battery with { Percentage = new(30) });
         var dispatchCompletion = await _ui.TakeNextAsync();
 
+        // Dispatch the completion at the deadline with the timeout tick still queued.
         _clock.Advance(TimeSpan.FromSeconds(10));
         Assert.True(_ui.HasWork);
         dispatchCompletion();
@@ -404,6 +407,7 @@ public sealed class BatteryMonitorTests : IDisposable
 
         public async Task DispatchNextAsync() => (await TakeNextAsync())();
 
+        /// <summary>Dequeues a callback so the test can control when it is dispatched.</summary>
         public async Task<Action> TakeNextAsync()
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Xunit.TestContext.Current.CancellationToken);

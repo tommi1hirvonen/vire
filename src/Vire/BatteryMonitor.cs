@@ -3,7 +3,8 @@ using Vire.Core;
 
 namespace Vire;
 
-// State transitions run on the UI thread. The scheduler and telemetry worker post back to it.
+/// <summary>Schedules battery reads and publishes changes to the tray presentation.</summary>
+/// <remarks>State transitions run on the UI thread. The scheduler and telemetry worker post back to it.</remarks>
 internal sealed class BatteryMonitor : IDisposable
 {
     private static readonly TimeSpan EventDelay = TimeSpan.FromMilliseconds(150);
@@ -26,6 +27,10 @@ internal sealed class BatteryMonitor : IDisposable
     private MonitorMode _mode = MonitorMode.Active;
     private volatile bool _disposed;
 
+    /// <param name="clock">Supplies the scheduler and timestamps for both estimators.</param>
+    /// <param name="ui">The UI context that owns monitor state and receives presentation updates.</param>
+    /// <param name="read">Starts an asynchronous telemetry read each time it is called.</param>
+    /// <param name="show">Receives the initial presentation and subsequent changes on the UI thread.</param>
     internal BatteryMonitor(TimeProvider clock, SynchronizationContext ui,
         Func<Task<BatteryTelemetry>> read, Action<TrayPresentation> show)
     {
@@ -38,12 +43,14 @@ internal sealed class BatteryMonitor : IDisposable
         _timer = clock.CreateTimer(_ => Post(Tick), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
     }
 
+    /// <summary>Publishes the initial unavailable state and queues the first read.</summary>
     internal void Start()
     {
         Show(Unavailable, default);
         Schedule(TimeSpan.Zero);
     }
 
+    /// <summary>Coalesces power notifications into a refresh. A source change also invalidates existing estimates.</summary>
     internal void PowerChanged(bool sourceChanged)
     {
         if (_mode != MonitorMode.Active)
@@ -64,6 +71,7 @@ internal sealed class BatteryMonitor : IDisposable
         }
     }
 
+    /// <summary>Stops polling and discards any readings started before suspension.</summary>
     internal void Suspend()
     {
         _mode = MonitorMode.Suspended;
@@ -73,6 +81,7 @@ internal sealed class BatteryMonitor : IDisposable
         _timer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
     }
 
+    /// <summary>Clears stale readings and delays the first refresh after an unattended wake.</summary>
     internal void Resume(bool unattended)
     {
         _mode = unattended ? MonitorMode.WaitingForUser : MonitorMode.Active;
@@ -82,6 +91,7 @@ internal sealed class BatteryMonitor : IDisposable
         Schedule(unattended ? IdleInterval : TimeSpan.Zero);
     }
 
+    /// <summary>Expedites the deferred refresh when the display turns on after an unattended wake.</summary>
     internal void DisplayOn()
     {
         if (_mode == MonitorMode.WaitingForUser)
@@ -116,6 +126,7 @@ internal sealed class BatteryMonitor : IDisposable
             return;
         }
 
+        // A timer callback may have been queued before a newer refresh replaced its schedule.
         var remaining = due.Delay - _clock.GetElapsedTime(due.ScheduledAt);
         if (remaining > TimeSpan.Zero)
         {
@@ -126,6 +137,7 @@ internal sealed class BatteryMonitor : IDisposable
         _due = null;
         if (_inFlight is { } read)
         {
+            // Preserve a refresh request while the single worker is busy and use the timer for its deadline.
             _eventPending |= due.Purpose == TickPurpose.Refresh;
             var readTimeLeft = ReadTimeout - _clock.GetElapsedTime(read.StartedAt);
             if (readTimeLeft > TimeSpan.Zero)
@@ -172,6 +184,7 @@ internal sealed class BatteryMonitor : IDisposable
             return;
         }
 
+        // Completion and the deadline tick can reach the UI in either order.
         var isCurrent = read is InFlightRead.Current;
         var canUseResult = isCurrent && _clock.GetElapsedTime(read.StartedAt) < ReadTimeout;
         if (canUseResult)
@@ -185,6 +198,7 @@ internal sealed class BatteryMonitor : IDisposable
 
         if (_due is { Purpose: TickPurpose.Refresh })
         {
+            // Preserve a refresh already scheduled by an event or resume.
             return;
         }
 
@@ -194,6 +208,7 @@ internal sealed class BatteryMonitor : IDisposable
         }
         else if (telemetry.NeedsRecheck && !_retriedConflict)
         {
+            // Retry a transient conflict once per streak to avoid rapid polling on persistent conflicts.
             _retriedConflict = true;
             Schedule(EventDelay);
         }
@@ -237,6 +252,7 @@ internal sealed class BatteryMonitor : IDisposable
         }
     }
 
+    /// <summary>Stops the timer and suppresses callbacks from queued work or reads still in flight.</summary>
     public void Dispose()
     {
         _disposed = true;

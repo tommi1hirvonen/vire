@@ -1,7 +1,10 @@
 namespace Vire.Core;
 
+/// <summary>Maintains discharge history across readings to estimate remaining battery runtime.</summary>
+/// <param name="clock">Provides monotonic timestamps for sampling and smoothing.</param>
 public sealed class RuntimeEstimator(TimeProvider clock)
 {
+    /// <summary>Normal polling interval while discharging, also used to determine when history is stale.</summary>
     public static readonly TimeSpan DischargeRefreshInterval = TimeSpan.FromSeconds(45);
     private static readonly TimeSpan StaleGap = DischargeRefreshInterval * 3;
     private static readonly TimeSpan RateTimeConstant = TimeSpan.FromMinutes(2);
@@ -18,6 +21,7 @@ public sealed class RuntimeEstimator(TimeProvider clock)
     private readonly Queue<CapacitySample> _capacity = new();
     private CapacitySample? _lastCapacitySample;
 
+    /// <summary>Processes the next reading, preferring Windows runtime, then reported rate, then observed loss.</summary>
     public RuntimeEstimate Update(BatteryTelemetry telemetry)
     {
         if (telemetry.State is not PowerState.Discharging)
@@ -34,6 +38,7 @@ public sealed class RuntimeEstimator(TimeProvider clock)
         }
 
         _lastTimestamp = timestamp;
+        // Keep the fallback ready in case Windows or the reported rate disappears on the next read.
         var observed = ObserveCapacity(telemetry, timestamp);
 
         if (telemetry.WindowsRuntime is { } native && AvailableEstimate.IsValid(native))
@@ -44,6 +49,7 @@ public sealed class RuntimeEstimator(TimeProvider clock)
 
         if (telemetry is { RemainingEnergy.MilliwattHours: > 0, ReportedDischarge: { IsValid: true } rate })
         {
+            // Weight by elapsed time so bursts of power events do not speed up smoothing.
             var weight = 1 - Math.Exp(-elapsed.TotalSeconds / RateTimeConstant.TotalSeconds);
             _smoothedRate = _smoothedRate is { } previousRate
                 ? previousRate + weight * (rate.Milliwatts - previousRate)
@@ -63,6 +69,7 @@ public sealed class RuntimeEstimator(TimeProvider clock)
         return observed;
     }
 
+    /// <summary>Clears rate smoothing and capacity history before a new discharge session.</summary>
     public void Reset()
     {
         _lastTimestamp = null;
@@ -86,6 +93,7 @@ public sealed class RuntimeEstimator(TimeProvider clock)
             return Unavailable;
         }
 
+        // A gauge jump or capacity change invalidates the loss calculation. Live rate smoothing can continue.
         if ((_lastDesignEnergy is { } design && telemetry.DesignEnergy is { } newDesign && design != newDesign) ||
             (_lastCapacitySample is { } previous && IsCapacityDiscontinuity(previous, remaining, timestamp)))
         {
@@ -110,6 +118,7 @@ public sealed class RuntimeEstimator(TimeProvider clock)
         var first = _capacity.Peek();
         var span = clock.GetElapsedTime(first.Timestamp, timestamp);
         var consumed = first.MilliwattHours - remaining.MilliwattHours;
+        // Require measurable loss over a meaningful interval to avoid extrapolating from gauge noise.
         const int minimumLossMilliwattHours = 20;
         if (span >= MinimumObservation && consumed >= minimumLossMilliwattHours &&
             EstimateFromRate(remaining, consumed / span.TotalHours, EstimateSource.ObservedConsumption) is { } estimate)

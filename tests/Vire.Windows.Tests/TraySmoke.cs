@@ -7,8 +7,10 @@ using PowerState = Vire.Core.PowerState;
 
 namespace Vire.Windows.Tests;
 
+/// <summary>Exercises the WinForms tray lifecycle with simulated telemetry in an interactive Windows session.</summary>
 public sealed partial class TraySmoke
 {
+    /// <summary>Allows the smoke tests to run when explicitly enabled for the current process.</summary>
     public static bool Enabled => Environment.GetEnvironmentVariable("VIRE_RUN_TRAY_SMOKE") == "1";
 
     [Theory(Skip = "Set VIRE_RUN_TRAY_SMOKE=1 in an interactive Windows session.", SkipUnless = nameof(Enabled))]
@@ -37,6 +39,7 @@ public sealed partial class TraySmoke
 
     private static void RunOnStaThread(Action action)
     {
+        // Propagate message-loop thread failures back to xUnit with their original stack traces.
         ExceptionDispatchInfo? failure = null;
         var thread = new Thread(() =>
         {
@@ -96,6 +99,7 @@ public sealed partial class TraySmoke
         ExceptionDispatchInfo? failure = null;
         var deadline = Environment.TickCount64 + 5000;
 
+        // Advance the scenario only after the current read has reached the real tray UI.
         timer.Tick += (_, _) =>
         {
             try

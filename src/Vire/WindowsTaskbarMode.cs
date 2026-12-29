@@ -5,12 +5,16 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Vire;
 
+/// <summary>Tracks the taskbar color mode for selecting a tray icon palette.</summary>
 internal interface ITaskbarMode : IDisposable
 {
+    /// <summary>The last known mode, with dark used as the initial fallback.</summary>
     bool IsLight { get; }
+    /// <summary>Checks for a mode change and updates the consumer if the mode has changed.</summary>
     void Refresh();
 }
 
+/// <summary>Watches the current user's Windows system theme and reports changes on the UI thread.</summary>
 internal sealed partial class WindowsTaskbarMode : ITaskbarMode
 {
     private const string ThemesParent = @"Software\Microsoft\Windows\CurrentVersion";
@@ -29,8 +33,13 @@ internal sealed partial class WindowsTaskbarMode : ITaskbarMode
     private RegisteredWaitHandle? _wait;
     private bool _disposed;
 
+    /// <inheritdoc />
     public bool IsLight { get; private set; }
 
+    /// <param name="ui">Receives refresh work from registry callbacks.</param>
+    /// <param name="changed">Receives each newly detected mode after initialization.</param>
+    /// <param name="themesPath">The registry key containing the Personalize subkey.</param>
+    /// <param name="fallbackPath">An ancestor to watch if the themes key cannot be watched.</param>
     internal WindowsTaskbarMode(
         SynchronizationContext ui, Action<bool> changed,
         string themesPath = ThemesPath, string? fallbackPath = ThemesParent)
@@ -43,6 +52,7 @@ internal sealed partial class WindowsTaskbarMode : ITaskbarMode
         IsLight = ReadMode() ?? false;
     }
 
+    /// <inheritdoc />
     public void Refresh()
     {
         if (_disposed)
@@ -82,6 +92,7 @@ internal sealed partial class WindowsTaskbarMode : ITaskbarMode
 
     private void Watch()
     {
+        // Watch a subtree so creating or replacing Personalize also triggers a refresh.
         if (!ArmWatch())
         {
             _key?.Dispose();
@@ -137,6 +148,7 @@ internal sealed partial class WindowsTaskbarMode : ITaskbarMode
         }
     }
 
+    /// <summary>Prevents further UI notifications and releases the registry watch.</summary>
     public void Dispose()
     {
         lock (_callbackLock)

@@ -2,6 +2,7 @@ using Vire.Core;
 
 namespace Vire;
 
+/// <summary>Battery states represented by the tray icons, independent of the taskbar color mode.</summary>
 internal enum TrayIconVariant
 {
     Neutral,
@@ -11,8 +12,10 @@ internal enum TrayIconVariant
     Discharging
 }
 
+/// <summary>The tooltip and icon state derived from the same battery snapshot.</summary>
 internal readonly record struct TrayPresentation(string Text, TrayIconVariant Icon)
 {
+    /// <summary>Maps battery state to an icon, using confirmed external power when battery details are unavailable.</summary>
     internal static TrayPresentation FromTelemetry(BatteryTelemetry telemetry, RuntimeEstimate estimate,
         ChargeEstimate chargeEstimate)
     {

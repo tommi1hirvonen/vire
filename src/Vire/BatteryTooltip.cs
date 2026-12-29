@@ -2,8 +2,10 @@ using Vire.Core;
 
 namespace Vire;
 
+/// <summary>Formats the battery summary shown in the notification area.</summary>
 internal static class BatteryTooltip
 {
+    /// <summary>Shows discharge runtime or time to full when applicable, even if the charge level is unknown.</summary>
     internal static string Format(BatteryTelemetry telemetry, RuntimeEstimate estimate,
         ChargeEstimate chargeEstimate = default)
     {
