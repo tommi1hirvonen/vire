@@ -4,9 +4,8 @@ namespace Vire;
 
 internal sealed class TrayApplicationContext : ApplicationContext
 {
-    private readonly Dictionary<(TrayIconVariant Variant, bool Light), Icon> _icons = LoadIcons();
-    private readonly ContextMenuStrip _menu;
-    private readonly BatteryMonitor _monitor;
+    private readonly Stack<IDisposable> _ownedResources = new();
+    private readonly Dictionary<(TrayIconVariant Variant, bool Light), Icon> _icons;
     private readonly SystemNotificationWindow _notifications;
     private readonly ITaskbarMode _taskbarMode;
     private TrayIconVariant _variant = TrayIconVariant.Neutral;
@@ -21,19 +20,20 @@ internal sealed class TrayApplicationContext : ApplicationContext
     {
         try
         {
-            _menu = new ContextMenuStrip();
-            _menu.Items.Add("Exit", null, (_, _) => ExitThread());
-            TrayIcon = new NotifyIcon();
-            TrayIcon.ContextMenuStrip = _menu;
+            _icons = LoadIcons();
+            var menu = Own(new ContextMenuStrip());
+            menu.Items.Add("Exit", null, (_, _) => ExitThread());
+            TrayIcon = Own(new NotifyIcon());
+            TrayIcon.ContextMenuStrip = menu;
 
             var ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
-            _taskbarMode = createTaskbarMode is null
+            _taskbarMode = Own(createTaskbarMode is null
                 ? new WindowsTaskbarMode(ui, UpdateTaskbarMode)
-                : createTaskbarMode(ui, UpdateTaskbarMode);
+                : createTaskbarMode(ui, UpdateTaskbarMode));
             UpdateTaskbarMode(_taskbarMode.IsLight);
-            _monitor = new BatteryMonitor(TimeProvider.System, ui, read, Show);
-            _notifications = new SystemNotificationWindow(_monitor, ExitThread, _taskbarMode.Refresh);
-            _monitor.Start();
+            var monitor = Own(new BatteryMonitor(TimeProvider.System, ui, read, Show));
+            _notifications = Own(new SystemNotificationWindow(monitor, ExitThread, _taskbarMode.Refresh));
+            monitor.Start();
             TrayIcon.Visible = true;
         }
         catch
@@ -43,28 +43,22 @@ internal sealed class TrayApplicationContext : ApplicationContext
         }
     }
 
-    private static Dictionary<(TrayIconVariant Variant, bool Light), Icon> LoadIcons()
+    private T Own<T>(T resource) where T : IDisposable
+    {
+        _ownedResources.Push(resource);
+        return resource;
+    }
+
+    private Dictionary<(TrayIconVariant Variant, bool Light), Icon> LoadIcons()
     {
         var icons = new Dictionary<(TrayIconVariant Variant, bool Light), Icon>();
-        try
+        foreach (var variant in Enum.GetValues<TrayIconVariant>())
         {
-            foreach (var variant in Enum.GetValues<TrayIconVariant>())
-            {
-                icons.Add((variant, false), new Icon(typeof(TrayApplicationContext), $"Icons.{variant}.Dark.ico"));
-                icons.Add((variant, true), new Icon(typeof(TrayApplicationContext), $"Icons.{variant}.Light.ico"));
-            }
-
-            return icons;
+            icons.Add((variant, false), Own(new Icon(typeof(TrayApplicationContext), $"Icons.{variant}.Dark.ico")));
+            icons.Add((variant, true), Own(new Icon(typeof(TrayApplicationContext), $"Icons.{variant}.Light.ico")));
         }
-        catch
-        {
-            foreach (var icon in icons.Values)
-            {
-                icon.Dispose();
-            }
 
-            throw;
-        }
+        return icons;
     }
 
     private void Show(TrayPresentation presentation)
@@ -116,14 +110,9 @@ internal sealed class TrayApplicationContext : ApplicationContext
         }
 
         _stopped = true;
-        _taskbarMode?.Dispose();
-        _monitor?.Dispose();
-        _notifications?.Dispose();
-        TrayIcon?.Dispose();
-        _menu?.Dispose();
-        foreach (var icon in _icons.Values)
+        while (_ownedResources.TryPop(out var resource))
         {
-            icon.Dispose();
+            resource.Dispose();
         }
     }
 }

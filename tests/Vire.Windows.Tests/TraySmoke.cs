@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using Vire.Core;
@@ -14,14 +15,34 @@ public sealed partial class TraySmoke
     [Trait("Category", "TraySmoke")]
     [InlineData(true, false)]
     [InlineData(false, true)]
-    public void TrayLifecycle(bool exitThroughMenu, bool lightTaskbar)
+    public void TrayLifecycle(bool exitThroughMenu, bool lightTaskbar) =>
+        RunOnStaThread(() => RunContext(exitThroughMenu, lightTaskbar));
+
+    [Fact(Skip = "Set VIRE_RUN_TRAY_SMOKE=1 in an interactive Windows session.", SkipUnless = nameof(Enabled))]
+    [Trait("Category", "TraySmoke")]
+    public void DisposesTaskbarModeWhenStartupFails()
+    {
+        RunOnStaThread(() =>
+        {
+            var failure = new InvalidOperationException("Could not read the initial taskbar mode.");
+            var mode = new FailingTaskbarMode(failure);
+
+            var thrown = Assert.Throws<InvalidOperationException>(() =>
+                new TrayApplicationContext(() => throw new UnreachableException(), (_, _) => mode));
+
+            Assert.Same(failure, thrown);
+            Assert.True(mode.Disposed);
+        });
+    }
+
+    private static void RunOnStaThread(Action action)
     {
         ExceptionDispatchInfo? failure = null;
         var thread = new Thread(() =>
         {
             try
             {
-                RunContext(exitThroughMenu, lightTaskbar);
+                action();
             }
             catch (Exception exception)
             {
@@ -30,7 +51,7 @@ public sealed partial class TraySmoke
         }) { IsBackground = true };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "The tray message loop did not exit.");
+        Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "The tray test thread did not exit.");
         failure?.Throw();
     }
 
@@ -176,6 +197,16 @@ public sealed partial class TraySmoke
                 changed(IsLight);
             }
         }
+
+        public void Dispose() => Disposed = true;
+    }
+
+    private sealed class FailingTaskbarMode(InvalidOperationException failure) : ITaskbarMode
+    {
+        public bool IsLight => throw failure;
+        internal bool Disposed { get; private set; }
+
+        public void Refresh() { }
 
         public void Dispose() => Disposed = true;
     }
