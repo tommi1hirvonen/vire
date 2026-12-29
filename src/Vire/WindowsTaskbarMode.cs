@@ -24,7 +24,7 @@ internal sealed partial class WindowsTaskbarMode : ITaskbarMode
     private readonly string _themesPath;
     private readonly string? _fallbackPath;
     private readonly AutoResetEvent _signal = new(false);
-    private readonly object _callbackLock = new();
+    private readonly Lock _callbackLock = new();
     private RegistryKey? _key;
     private RegisteredWaitHandle? _wait;
     private bool _disposed;
@@ -55,7 +55,7 @@ internal sealed partial class WindowsTaskbarMode : ITaskbarMode
             Watch();
         }
 
-        if (ReadMode() is bool isLight && isLight != IsLight)
+        if (ReadMode() is { } isLight && isLight != IsLight)
         {
             IsLight = isLight;
             _changed(isLight);

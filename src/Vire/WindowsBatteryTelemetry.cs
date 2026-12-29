@@ -96,12 +96,12 @@ internal static partial class WindowsBatteryTelemetry
 
     private static (bool? Present, bool? Online, bool? Charging) DecodeStatus(SystemPowerStatus status)
     {
-        const byte Unknown = 255;
-        const byte NoSystemBattery = 128;
-        const byte Charging = 8;
+        const byte unknownFlag = 255;
+        const byte noSystemBatteryFlag = 128;
+        const byte chargingFlag = 8;
 
-        bool? present = status.BatteryFlag == Unknown ? null : (status.BatteryFlag & NoSystemBattery) == 0;
-        bool? charging = present == true ? (status.BatteryFlag & Charging) != 0 : null;
+        bool? present = status.BatteryFlag == unknownFlag ? null : (status.BatteryFlag & noSystemBatteryFlag) == 0;
+        bool? charging = present == true ? (status.BatteryFlag & chargingFlag) != 0 : null;
         bool? online = status.ACLineStatus switch { 0 => false, 1 => true, _ => null };
         return (present, online, charging);
     }

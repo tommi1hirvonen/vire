@@ -1,6 +1,5 @@
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
-using Vire;
 using Vire.Core;
 using Xunit;
 using PowerState = Vire.Core.PowerState;

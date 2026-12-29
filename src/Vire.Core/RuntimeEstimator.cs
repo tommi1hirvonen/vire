@@ -42,8 +42,7 @@ public sealed class RuntimeEstimator(TimeProvider clock)
             return new AvailableEstimate(native, EstimateSource.Windows);
         }
 
-        if (telemetry.RemainingEnergy is { MilliwattHours: > 0 } &&
-            telemetry.ReportedDischarge is { IsValid: true } rate)
+        if (telemetry is { RemainingEnergy.MilliwattHours: > 0, ReportedDischarge: { IsValid: true } rate })
         {
             var weight = 1 - Math.Exp(-elapsed.TotalSeconds / RateTimeConstant.TotalSeconds);
             _smoothedRate = _smoothedRate is { } previousRate

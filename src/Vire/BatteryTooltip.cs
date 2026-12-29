@@ -15,7 +15,7 @@ internal static class BatteryTooltip
             PowerState.Unavailable => "Battery information unavailable"
         };
 
-        var text = telemetry.Percentage is { } percentage && telemetry.State is not PowerState.NoBattery
+        var text = telemetry is { Percentage: { } percentage, State: not PowerState.NoBattery }
             ? $"Vire\n{percentage.Value}%\n{status}"
             : $"Vire\n{status}";
 

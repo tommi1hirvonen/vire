@@ -1,4 +1,3 @@
-using Vire.Core;
 using Xunit;
 
 namespace Vire.Core.Tests;
